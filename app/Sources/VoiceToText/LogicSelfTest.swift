@@ -100,6 +100,7 @@ enum LogicSelfTest {
             && payload?["current"] as? String == "Could you please send it?"
             && (payload?["turns"] as? [[String: String]])?.first?["instruction"] == "make it formal")
         licenseChecks { name, passed, detail in check(name, passed, detail) }
+        snippetChecks { name, passed, detail in check(name, passed, detail) }
         return lines
     }
 
@@ -119,6 +120,33 @@ enum LogicSelfTest {
         func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
             completion(deactivation)
         }
+    }
+
+    /// The snippets file: what the editor accepts, how triggers are compared, and a round trip through a temporary file.
+    private static func snippetChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        check("snippet trigger comparison", SnippetsFile.normalized("  My  Address. ") == "my address"
+            && SnippetsFile.normalized("What\u{2019}s up?") == "what's up" && SnippetsFile.normalized("E-mail") == "e mail"
+            && SnippetsFile.normalized("…!") == "")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("snippets-selftest-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = SnippetsFile(url: url)
+        check("no snippets file until one is added", !FileManager.default.fileExists(atPath: url.path))
+        file.snippets.append(.init(trigger: "my address", text: "221B Baker Street\nLondon"))
+        check("snippet rules", file.problem(trigger: "My Address!", text: "x") != nil
+            && file.problem(trigger: "My Address!", text: "x", editing: file.snippets[0].id) == nil
+            && file.problem(trigger: "...", text: "x") != nil && file.problem(trigger: "sig", text: " \n") != nil
+            && file.problem(trigger: String(repeating: "a", count: 61), text: "x") != nil
+            && file.problem(trigger: "sig", text: String(repeating: "a", count: 4_001)) != nil
+            && file.problem(trigger: "sig", text: "Best,\nS") == nil)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.posixPermissions] as? Int
+        let again = SnippetsFile(url: url)
+        check("snippets file round trip", again.snippets.map(\.trigger) == ["my address"]
+            && again.snippets.first?.text == "221B Baker Street\nLondon" && mode == 0o600, "mode \(String(mode ?? 0, radix: 8))")
+        // A file edited by hand: the entries that are fine still load.
+        try? Data(#"[{"trigger": "ok", "text": "fine"}, {"trigger": 3}, "junk"]"#.utf8).write(to: url)
+        again.load()
+        check("snippets file with a broken entry", again.snippets.map(\.trigger) == ["ok"])
     }
 
     private static func licenseChecks(_ report: (String, Bool, String) -> Void) {

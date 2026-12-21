@@ -57,6 +57,11 @@ jobs:
           # A report cut short (a crash) has no FAIL line either.
           test "$(grep -c '^OK' "$RUNNER_TEMP/logic.txt")" -ge 25
 
+      # Recordings through the app's real pipeline (Dictation.swift and the bundled dictate.sh) with stand-ins for
+      # the speech engine and Claude: cleanup, the fallbacks, failures and Command Mode. No microphone, model or login.
+      - name: Test the app's pipeline
+        run: scripts/test-app.sh
+
       - name: Render overlay snapshots
         run: |
           perl -e 'alarm 120; exec @ARGV' app/build/VoiceToText.app/Contents/MacOS/VoiceToText \

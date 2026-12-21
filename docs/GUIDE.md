@@ -78,6 +78,37 @@ PostgreSQL
 cloud code => Claude Code
 ```
 
+## Snippets
+
+A snippet is saved text that you insert by saying a short trigger. Add them in **Settings → Dictionary → Snippets**:
+"when I say *my address*, type this", then the text (up to 4,000 characters, on as many lines as you like).
+
+- **Say only the trigger** ("my address") and the text is typed as you saved it. No cleanup model sees it, so it also
+  works offline.
+- **Say it inside a sentence** ("please send it to my address by Friday") and the sentence is cleaned up as usual, then
+  the trigger is replaced by the text. The cleanup model only ever sees the trigger, never the saved text.
+- Case and punctuation don't matter, and only whole words match ("my address" doesn't fire in "my addresses"). Pick a
+  phrase you wouldn't say otherwise: a trigger fires wherever you say it.
+- Command Mode leaves snippets alone.
+
+These are replaced when the snippet is typed:
+
+| In the text | Becomes |
+|---|---|
+| `{date}` | December 22, 2026 |
+| `{date:iso}` | 2026-12-22 |
+| `{time}` | 3:45 PM |
+| `{time:24}` | 15:45 |
+| `{day}`, `{month}`, `{year}`, `{weekday}` | 22, December, 2026, Tuesday |
+
+Snippets are saved in `~/.config/voice-to-text/snippets.json` (readable only by you), which the `dictate` command uses too:
+
+```json
+[
+  { "trigger": "my address", "text": "221B Baker Street\nLondon NW1 6XE" }
+]
+```
+
 ## Cleanup engines
 
 Pick one in **Settings → Cleanup** or the menu's **Clean Up With**.

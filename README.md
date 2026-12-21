@@ -53,6 +53,8 @@ SpeechAnalyzer for speech and Apple Intelligence for cleanup.
     to the team").
   - For text you can't edit (a web page, a PDF, a terminal), the answer goes to the clipboard.
 - **App-aware modes:** casual for chat, paragraphs for email, exact identifiers for code, lists for notes.
+- **Snippets:** say "my address" or "email signature" and your saved text is typed, on its own or inside a sentence.
+  The cleanup model never sees the saved text.
 - **Dictionary** for names and terms, a **floating indicator** (listening, transcribing, polishing, pasted), a microphone
   picker, and clear messages when something goes wrong ("Claude limit reached · resets 3:45 PM").
 - **Nothing lost:** if cleanup fails, Apple Intelligence (macOS 26+) or S1-mini cleans up on your Mac instead, and failing
@@ -152,13 +154,15 @@ default.
   and ignores an exported `ANTHROPIC_API_KEY`, so nothing quietly bills the API.
 - **Logs** keep timings and outcomes, not your words (unless you turn that on for debugging). They're private to you and
   capped at about 2 MB. **Recent Dictations** lives in memory only.
+- **Snippets** stay in a file on your Mac that only you can read. A cleanup engine sees the trigger you said, never the
+  saved text.
 - **Usage counts** (words and dictations per day, for the Home window) are numbers only, in a file on your Mac.
 - **Update check:** once a day the app asks GitHub for the latest release. It can be turned off in Settings → About.
 
 ## Contributing
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) for the setup and the eval workflow, and the
-[roadmap](docs/ROADMAP.md) for what's next (on-screen context, snippets, more providers). New to the code?
+[roadmap](docs/ROADMAP.md) for what's next (on-screen context, more providers). New to the code?
 [docs/diagrams](docs/diagrams/) shows how a dictation travels through the app, with every box linked to its source.
 
 ## Acknowledgements

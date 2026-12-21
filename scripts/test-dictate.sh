@@ -13,8 +13,10 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 D="$REPO_DIR/scripts/dictate.sh"
 DICTATE="${DICTATE:-}"
 [[ -z "$DICTATE" || "$DICTATE" == /* ]] || DICTATE="$PWD/$DICTATE"
-# Runs the implementation under test: dictate.sh, or the program in $DICTATE.
-dictate() { if [[ -n "$DICTATE" ]]; then "$DICTATE" "$@"; else bash "$D" "$@"; fi; }
+# The implementation under test: dictate.sh, or the program in $DICTATE. `dictate refine` runs it; after `env`, which
+# can't run a function, it's "${PROGRAM[@]}" refine.
+if [[ -n "$DICTATE" ]]; then PROGRAM=("$DICTATE"); else PROGRAM=(bash "$D"); fi
+dictate() { "${PROGRAM[@]}" "$@"; }
 SANDBOX="$(mktemp -d)"
 trap 'rm -rf "$SANDBOX"' EXIT
 export HOME="$SANDBOX/home" TMPDIR="$SANDBOX/tmp" XDG_RUNTIME_DIR="$SANDBOX/run"
@@ -112,6 +114,50 @@ check "result file: error" "$(json error "$rf")" limit
 resets="$(json resets "$rf")"
 check "reset time formatted" "$([[ "$resets" =~ ^[A-Z][a-z]{2}\ [0-9]{1,2},\ [0-9]{1,2}:[0-9]{2}\ [AP]M$ ]] && echo ok || echo "$resets")" ok
 
+# Command Mode: the text comes from VTT_COMMAND_FILE and the instruction from stdin (the stand-in answers
+# "ORIGINAL [INSTRUCTION]" in capitals); a limit leaves nothing to paste (exit 3).
+cf="$STATE/command-test.json"
+printf '{"target":"selection","original":"hello world"}' >"$cf"
+out="$(printf 'make it louder' | VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" dictate command)"
+check "command" "$? $out" "0 HELLO WORLD [MAKE IT LOUDER]"
+check "command: result engine" "$(json engine "$rf")" claude
+out="$(printf 'make it louder' | FAKE_MODE=limit VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" dictate command)"
+check "command at the limit" "$? [$out] $(json error "$rf")" "3 [] limit"
+
+# Snippets: a dictation that is a trigger becomes the saved text with no model; inside a sentence the model is told to
+# keep the trigger (<keep>), and the text goes in afterwards, untouched by the cleanup.
+sf="$SANDBOX/snippets.json"
+cat >"$sf" <<'JSON'
+[{"trigger": "my address", "text": "221B Baker Street\nLondon"},
+ {"trigger": "the date line", "text": "{date}, {time} ({date:iso} {time:24}, {weekday})"},
+ {"trigger": "broken", "text": ""}, "junk"]
+JSON
+snip() { VTT_SNIPPETS_FILE="$sf" VTT_RESULT_FILE="$rf" "$@"; }
+out="$(printf 'My Address.' | snip "${PROGRAM[@]}" refine)"
+check "snippet: the whole dictation" "$? $out" "0 221B Baker Street"$'\n'"London"
+check "snippet: result file" "$(json status "$rf") $(json engine "$rf")" "snippet none"
+grep -q 'refine=snippet' "$LOGS/dictate.log" && r=yes || r=no
+check "snippet: logged" "$r" yes
+dump="$SANDBOX/claude-message.txt"
+out="$(printf 'please send the parcel to my address today' | snip env FAKE_CLAUDE_DUMP="$dump" "${PROGRAM[@]}" refine)"
+check "snippet: inside a sentence" "$? $out" "0 PLEASE SEND THE PARCEL TO 221B Baker Street"$'\n'"London TODAY"
+grep -q '<keep>my address</keep>' "$dump" && r=yes || r=no
+check "snippet: the model is told to keep the trigger" "$r" yes
+grep -q 'Baker' "$dump" && r=yes || r=no
+check "snippet: its text never reaches the model" "$r" no
+out="$(printf 'send it to my address' | snip env VTT_REFINE=off "${PROGRAM[@]}" refine)"
+check "snippet: with cleanup off" "$? $out" "0 send it to 221B Baker Street"$'\n'"London"
+# 1790000000 is 2026-09-21 14:13:20 UTC.
+out="$(printf 'the date line' | snip env SNIPPETS_NOW=1790000000 TZ=UTC "${PROGRAM[@]}" refine)"
+check "snippet: date and time" "$out" "September 21, 2026, 2:13 PM (2026-09-21 14:13, Monday)"
+printf 'not json' >"$SANDBOX/bad-snippets.json"
+out="$(printf 'send it to my address' | VTT_SNIPPETS_FILE="$SANDBOX/bad-snippets.json" VTT_REFINE=off dictate refine)"
+check "snippet: a broken file changes nothing" "$? $out" "0 send it to my address"
+printf '{"target":"selection","original":"my address"}' >"$cf"
+out="$(printf 'make it louder' | snip env VTT_COMMAND_FILE="$cf" "${PROGRAM[@]}" command)"
+check "snippet: not in a command" "$? $out" "0 MY ADDRESS [MAKE IT LOUDER]"
+rm -f "$cf"
+
 # Offline: Claude is skipped.
 out="$(printf 'please send the report by friday' | VTT_OFFLINE=on VTT_S1_FALLBACK=off VTT_RESULT_FILE="$rf" dictate refine)"
 check "offline" "$? $(json error "$rf")" "3 offline"
@@ -156,9 +202,13 @@ if [[ "$(uname -s)" == Darwin && -z "$DICTATE" ]]; then
   apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_FAIL=speech bash "$D" transcribe "$wav" >/dev/null 2>&1
   grep -q 'WARN Apple speech unavailable or failed, using Whisper' "$LOGS/dictate.log" && r=yes || r=no
   check "apple transcribe falls back to Whisper" "$r" yes
+  # Whisper failing too (here: no model) is an error for the app, not "no speech" (exit 0 with no text).
+  out="$(apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_FAIL=speech VTT_WHISPER_MODEL=/nonexistent/model.bin \
+    bash "$D" transcribe "$wav" 2>/dev/null)"
+  check "both speech engines failed" "$? [$out]" "1 []"
   rm -f "$STATE/apple-status"
   apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_SPEECH=supported bash "$D" transcribe "$wav" >/dev/null 2>&1
-  check "apple transcribe: model not downloaded" "$(grep -c 'WARN Apple speech unavailable or failed' "$LOGS/dictate.log")" 2
+  check "apple transcribe: model not downloaded" "$(grep -c 'WARN Apple speech unavailable or failed' "$LOGS/dictate.log")" 3
   out="$(head -c 64000 /dev/zero | apple bash "$D" transcribe-stream)"
   check "apple stream" "$? $out" "0 Hello from the stream."
   grep -q 'TRANSCRIBE audio=2.00s apple=42ms stream=on' "$LOGS/dictate.log" && r=yes || r=no

@@ -101,6 +101,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.terminate(nil)
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--pipeline-selftest"), index + 1 < CommandLine.arguments.count {
+            // For development and CI (scripts/test-app.sh): recordings go through the real pipeline with stand-ins
+            // for Claude and the speech engine; one line per check.
+            PipelineSelfTest.run(dictation: dictation, report: URL(fileURLWithPath: CommandLine.arguments[index + 1])) {
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--settings-window-test") {
             // For development: opens Settings, prints the window's content size once it has settled, and quits.
             settingsWindow.show()

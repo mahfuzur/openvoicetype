@@ -142,6 +142,8 @@ LOG_TEXT="${VTT_LOG_TEXT:-${LOG_TEXT:-off}}"
 LOG_MAX_KB="${LOG_MAX_KB:-1024}" # dictate.log and error.log rotate at this size, keeping one previous file
 PROMPT_FILE="${PROMPT_FILE:-$CONFIG_HOME/voice-to-text/prompt.txt}"
 DICTIONARY_FILE="${DICTIONARY_FILE:-$CONFIG_HOME/voice-to-text/dictionary.txt}"
+# Snippets: saved text that a spoken trigger inserts (see `snippets` below). JSON, because the text can span lines.
+SNIPPETS_FILE="${VTT_SNIPPETS_FILE:-${SNIPPETS_FILE:-$CONFIG_HOME/voice-to-text/snippets.json}}"
 MODE="${VTT_MODE:-${MODE:-default}}" # default | chat | email | code | notes | raw
 APP_NAME="${VTT_APP:-}"              # frontmost app, sent to Claude as context
 WHISPER_PROMPT="${WHISPER_PROMPT:-on}"
@@ -391,6 +393,88 @@ trim() {
   printf '%s' "${value%"${value##*[![:space:]]}"}"
 }
 
+# A dictation's last step: post_process, then the snippets. They go in last so their text is never reflowed or rewritten.
+finish_text() { post_process | snippets swap; }
+
+# --- Snippets ---
+# SNIPPETS_FILE is a JSON list: [{"trigger": "my address", "text": "221B Baker Street\nLondon"}]. A trigger is what you
+# say (up to 60 characters), the text is what gets typed (up to 4,000; it can span lines). In the text, {date},
+# {date:iso}, {time}, {time:24}, {day}, {month}, {year} and {weekday} become the current date and time.
+#
+#   snippets match   stdin is a whole dictation: prints the snippet's text when it is exactly a trigger (ignoring case
+#                    and punctuation), else fails. No model sees it.
+#   snippets found   prints the triggers that appear inside the text, one per line (for the <keep> tags).
+#   snippets swap    prints the text with every trigger replaced by its snippet. The text passes through unchanged
+#                    when there are no snippets.
+# Triggers match whole words, in any case; the longest wins, and all are replaced in one pass, so a snippet's own text
+# is never searched for triggers. The snippet text is put in after the cleanup: the model only ever sees the trigger.
+snippets() {
+  local mode="$1"
+  if [[ ! -s "$SNIPPETS_FILE" ]]; then
+    [[ "$mode" != swap ]] || cat
+    [[ "$mode" == swap ]]
+    return
+  fi
+  SNIPPETS_FILE="$SNIPPETS_FILE" SNIPPETS_NOW="${SNIPPETS_NOW:-}" perl -CSD -MJSON::PP -MPOSIX=strftime -0777 -e '
+    my $mode = shift;
+    my $text = <STDIN> // "";
+    sub norm {
+      my $t = lc shift;
+      $t =~ s/[\x{2018}\x{2019}]/\x27/g;
+      $t =~ s/[^\p{L}\p{N}\x27]+/ /g;
+      $t =~ s/^ | $//g;
+      return $t;
+    }
+    my (%body, @patterns);
+    if (open my $file, "<:raw", $ENV{SNIPPETS_FILE}) {
+      local $/;
+      my $list = eval { JSON::PP->new->utf8->decode(scalar <$file>) };
+      for my $item (ref $list eq "ARRAY" ? @$list : ()) {
+        next unless ref $item eq "HASH";
+        my ($trigger, $body) = ($item->{trigger} // "", $item->{text} // "");
+        next if ref $trigger || ref $body;
+        my $key = norm($trigger);
+        next if !length $key || length $trigger > 60 || $body !~ /\S/ || length $body > 4000 || exists $body{$key};
+        $body{$key} = $body;
+      }
+    }
+    # Longest first; between a trigger\x27s words anything that is not a letter or digit may stand ("my, address").
+    for my $key (sort { length $b <=> length $a || $a cmp $b } keys %body) {
+      my @words = map { my $w = quotemeta; $w =~ s/\\\x27/[\x27\x{2018}\x{2019}]/g; $w } split / /, $key;
+      push @patterns, join "[^\\p{L}\\p{N}]+", @words;
+    }
+    sub expand {
+      my $body = shift;
+      my @now = localtime(length($ENV{SNIPPETS_NOW} // "") ? $ENV{SNIPPETS_NOW} : time);
+      my $time = sprintf "%d:%02d %s", $now[2] % 12 || 12, $now[1], $now[2] < 12 ? "AM" : "PM";
+      my %value = (
+        "date" => strftime("%B ", @now) . $now[3] . strftime(", %Y", @now), "date:iso" => strftime("%Y-%m-%d", @now),
+        "time" => $time, "time:24" => strftime("%H:%M", @now), "day" => $now[3], "month" => strftime("%B", @now),
+        "year" => strftime("%Y", @now), "weekday" => strftime("%A", @now),
+      );
+      utf8::decode($_) for values %value;
+      $body =~ s/\{(date(?::iso)?|time(?::24)?|day|month|year|weekday)\}/$value{$1}/g;
+      return $body;
+    }
+    if ($mode eq "match") {
+      my $body = $body{norm($text)} // exit 1;
+      print expand($body);
+      exit 0;
+    }
+    if (!@patterns) { print $text if $mode eq "swap"; exit($mode eq "swap" ? 0 : 1); }
+    my $any = join "|", @patterns;
+    my $trigger = qr/(?<![\p{L}\p{N}])($any)(?![\p{L}\p{N}])/i;
+    if ($mode eq "found") {
+      my (%seen, @found);
+      while ($text =~ /$trigger/g) { push @found, $1 unless $seen{norm($1)}++; }
+      print "$_\n" for @found;
+      exit(@found ? 0 : 1);
+    }
+    # A snippet that ends its own sentence does not get the sentence\x27s full stop as well.
+    $text =~ s/$trigger([.!?]?)/my $body = expand($body{norm($1)}); $body . ($body =~ m{[.!?]\s*\z} ? "" : $2)/ge;
+    print $text;' "$mode"
+}
+
 # Vocabulary from config (VOCAB), the app or eval (VTT_VOCAB) and the dictionary, de-duplicated, comma-separated.
 vocabulary() {
   local terms=() term seen=","
@@ -439,6 +523,11 @@ user_message() {
   vocab="$(vocabulary)"
   printf '<context app="%s" mode="%s"/>\n' "${APP_NAME//\"/}" "$MODE"
   [[ -n "$vocab" ]] && printf '<vocabulary>%s</vocabulary>\n' "$vocab"
+  # Snippet triggers in the transcript: the model keeps them word for word, and finish_text puts the text in.
+  local kept line
+  if kept="$(printf '%s' "$raw" | snippets found)"; then
+    while IFS= read -r line; do printf '<keep>%s</keep>\n' "$line"; done <<<"$kept"
+  fi
   printf '<transcript>\n%s\n</transcript>\n' "$raw"
 }
 
@@ -447,6 +536,7 @@ user_message() {
 # For Command Mode (JOB=command), the result is text the user asked for: only the dictionary and whitespace are touched,
 # a preamble, code fences or wrapping quotes are stripped only if the text given to the model didn't have them
 # (COMMAND_SOURCE), and the tags command_message neutralized are put back.
+# The output filter for a cleaned (or raw) text. A dictation then goes through `finish_text`, which also puts snippets in.
 post_process() {
   local command="" source=""
   [[ "$JOB" == command ]] && command=1 source="$(command_source)"
@@ -461,7 +551,7 @@ post_process() {
     if ($command) {
       s#&lt;(/?)(original|current_text|instruction|previous_instruction|context|vocabulary)(?=[\s>/])#<$1$2#gi;
     } else {
-      s#</?(?:transcript|context|vocabulary)[^>]*>##g;
+      s#</?(?:transcript|context|vocabulary|keep)[^>]*>##g;
       s/([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/\L$1/g;
       s/\b(\d{1,2}(?::\d{2})?) ?([ap])m\b/$1 \U$2M/gi;
     }
@@ -1063,10 +1153,11 @@ wav_seconds() {
 word_count() { printf '%s' "$1" | wc -w | tr -d ' '; }
 
 # Transcribes a WAV with SPEECH_ENGINE (Whisper when Apple's is unavailable or fails). Sets RAW_TEXT, DURATION,
-# SPEECH_USED (whisper or apple) and SPEECH_MS; returns 1 if there is no speech.
+# SPEECH_USED (whisper or apple) and SPEECH_MS; returns 1 if there is no speech, or if Whisper itself failed (no model, a
+# crash: SPEECH_FAILED is then set, and `fail` has logged why).
 transcribe_wav() {
   local wav="$1" t0
-  RAW_TEXT="" DURATION=0 SPEECH_MS=0 SPEECH_USED=whisper
+  RAW_TEXT="" DURATION=0 SPEECH_MS=0 SPEECH_USED=whisper SPEECH_FAILED=""
 
   [[ -s "$wav" ]] || { log "EMPTY no audio file"; return 1; }
   DURATION="$(wav_seconds "$wav")"
@@ -1084,8 +1175,12 @@ transcribe_wav() {
       log "WARN Apple speech unavailable or failed, using Whisper"
     fi
   fi
-  [[ "$SPEECH_USED" == apple ]] || RAW_TEXT="$(transcribe "$wav")"
+  [[ "$SPEECH_USED" == apple ]] || RAW_TEXT="$(transcribe "$wav")" || SPEECH_FAILED=1
   SPEECH_MS=$(($(now_ms) - t0))
+  if [[ -n "$SPEECH_FAILED" ]]; then
+    RAW_TEXT=""
+    return 1
+  fi
   if [[ -z "$RAW_TEXT" ]]; then
     log "EMPTY no speech detected (audio=${DURATION}s)"
     return 1
@@ -1488,9 +1583,16 @@ try_online() {
 # REJECTED (the cleanup the guard turned down).
 # REFINE_STATUS: ok (the online engine) | s1 / apple (that on-device engine selected) | s1-fallback / apple-fallback
 #   (the online engine was unavailable) | skipped | failed-fallback-raw | guard-raw (the meaning guard used Whisper's text)
+#   | snippet (the dictation was a snippet's trigger)
 refine_text() {
   RESULT="$RAW_TEXT" REFINE_STATUS="skipped" ENGINE=none CLAUDE_MS=0 OPENAI_MS=0 S1_MS=0 APPLE_MS=0
   ENGINE_ERROR="" ENGINE_RESETS="" GUARD_REASON="" REJECTED=""
+  # A dictation that is exactly a snippet's trigger: its text, with no model and no post-processing (it works offline).
+  local snippet
+  if snippet="$(printf '%s' "$RAW_TEXT" | snippets match)"; then
+    RESULT="$snippet" REFINE_STATUS="snippet"
+    return 0
+  fi
   if [[ "$REFINE" == on && "$MODE" != raw && "$(word_count "$RAW_TEXT")" -ge "$REFINE_MIN_WORDS" ]]; then
     if [[ "$CLEANUP" == s1 || "$CLEANUP" == apple ]]; then
       # The on-device engines have no code style (Apple says its model isn't meant for code): code mode keeps the raw
@@ -1512,10 +1614,10 @@ refine_text() {
   if [[ "$MEANING_GUARD" == on && "$REFINE_STATUS" =~ ^(ok|s1|s1-fallback|apple|apple-fallback)$ ]] &&
     ! GUARD_REASON="$(meaning_guard "$RAW_TEXT" "$RESULT")"; then
     log "GUARD the cleanup dropped $(log_safe "$GUARD_REASON"), using Whisper's text"
-    REJECTED="$(printf '%s' "$RESULT" | post_process)"
+    REJECTED="$(printf '%s' "$RESULT" | finish_text)"
     RESULT="$RAW_TEXT" REFINE_STATUS="guard-raw"
   fi
-  RESULT="$(printf '%s' "$RESULT" | post_process)"
+  RESULT="$(printf '%s' "$RESULT" | finish_text)"
 }
 
 # The guard's reason for the log: "a number (5551234)" would put dictated digits in it, so only with LOG_TEXT on.
@@ -1590,7 +1692,12 @@ run_file() {
 # App stage 1: print the raw transcript (empty output = no speech).
 cmd_transcribe() {
   local wav="$1"
-  transcribe_wav "$wav" || return 0
+  if ! transcribe_wav "$wav"; then
+    # No speech is not an error (exit 0, no text). A speech engine that failed is: the app then says "Transcription
+    # failed" instead of "No speech".
+    [[ -z "$SPEECH_FAILED" ]] || exit 1
+    return 0
+  fi
   log "TRANSCRIBE audio=${DURATION}s $SPEECH_USED=${SPEECH_MS}ms"
   [[ "$LOG_TEXT" == on ]] && log "  raw:     $RAW_TEXT"
   printf '%s' "$RAW_TEXT"
@@ -1601,7 +1708,7 @@ write_result() {
   [[ -n "$RESULT_FILE" ]] || return 0
   local raw="$RESULT"
   # Whisper's text as it would be pasted (dictionary, output filter), for the app's swap.
-  [[ "$REFINE_STATUS" == guard-raw || "$ENGINE" == none ]] || raw="$(printf '%s' "$RAW_TEXT" | post_process)"
+  [[ "$REFINE_STATUS" == guard-raw || "$ENGINE" == none ]] || raw="$(printf '%s' "$RAW_TEXT" | finish_text)"
   R_STATUS="$REFINE_STATUS" R_ENGINE="$ENGINE" R_ERROR="$ENGINE_ERROR" R_RESETS="$ENGINE_RESETS" R_GUARD="$GUARD_REASON" \
     R_REJECTED="$REJECTED" R_RAW="$raw" perl -MJSON::PP -e '
       my %result = map { my $value = $ENV{"R_$_"} // ""; utf8::decode($value); (lc($_) => $value) }

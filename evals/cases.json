@@ -32,7 +32,6 @@
     "input": "Our team leads to migrate the main Posters database to AWS by Wednesday, November 18th at 2.30 pm. We have allocated a total budget of $15,400 for this transition to Prevent Server downtime. Please double check that all GitHub action workflows are properly updated with the new API keys before you log off today. If you encounter any unexpected bugs during deployment, notify the on-call engineer immediately via slow.",
     "checks": {
       "contains": [
-        "needs to migrate",
         "Postgres",
         "2:30 PM",
         "$15,400",
@@ -44,6 +43,9 @@
         "Posters",
         "via slow",
         "2.30"
+      ],
+      "regex": [
+        "\\b(needs?|plans?|has|is going|wants?|intends?) to migrate\\b"
       ]
     }
   },
@@ -503,6 +505,39 @@
         "GitHub",
         "docker compose build",
         "AWS"
+      ]
+    }
+  },
+  {
+    "id": "snippet-in-sentence",
+    "source": "snippets (M5.5 C12): the trigger stays, and its text goes in after the cleanup",
+    "mode": "email",
+    "input": "um you can book a time with me using my calendar link any day next week",
+    "snippets": {
+      "my calendar link": "https://cal.example.com/sherlock"
+    },
+    "checks": {
+      "contains": [
+        "https://cal.example.com/sherlock"
+      ],
+      "not_contains": [
+        "my calendar link",
+        "um"
+      ]
+    }
+  },
+  {
+    "id": "snippet-kept-verbatim",
+    "source": "snippets (M5.5 C12): a trigger the cleanup would otherwise respell",
+    "mode": "default",
+    "input": "please attach the w nine form and send it to the accountant by friday",
+    "snippets": {
+      "w nine form": "Form W-9 (rev. March 2024)"
+    },
+    "checks": {
+      "contains": [
+        "Form W-9 (rev. March 2024)",
+        "Friday"
       ]
     }
   }
