@@ -1,4 +1,4 @@
-# M8: OpenVoiceType for Windows (native, full parity), Detailed Plan
+# M9: OpenVoiceType for Windows (native, full parity), Detailed Plan
 
 **Goal:** a native Windows 11 app with the same features as the Mac app, released only once it reaches full parity. It keeps
 the same privacy guarantees (audio stays local, no API key, the user's own `claude` CLI) and GPU-accelerated Whisper.
@@ -94,7 +94,7 @@ script, icon), `scripts/build-windows-deps.ps1` (whisper.cpp + llama.cpp, Vulkan
 | What | macOS | Linux | Windows |
 |---|---|---|---|
 | Config, dictionary, settings | `~/.config/voice-to-text` | `$XDG_CONFIG_HOME/voice-to-text` | `%APPDATA%\voice-to-text` |
-| Whisper and S1-mini models | `~/.local/share/{whisper,s1-mini}` | `$XDG_DATA_HOME/{whisper,s1-mini}` | `%LOCALAPPDATA%\voice-to-text\{whisper,s1-mini}` |
+| Whisper and S1-mini models | `~/Library/Application Support/OpenVoiceType/models/{whisper,s1-mini}` | `$XDG_DATA_HOME/openvoicetype/models/{whisper,s1-mini}` | `%LOCALAPPDATA%\OpenVoiceType\models\{whisper,s1-mini}` |
 | Logs | `~/Library/Logs/voice-to-text` | `$XDG_STATE_HOME/voice-to-text` | `%LOCALAPPDATA%\voice-to-text\logs` |
 | Runtime state | `$TMPDIR/voice-to-text` | `$XDG_RUNTIME_DIR/voice-to-text` | `%TEMP%\voice-to-text` |
 

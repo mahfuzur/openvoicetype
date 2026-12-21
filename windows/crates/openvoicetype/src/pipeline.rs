@@ -17,7 +17,7 @@ pub fn helpers_dir() -> PathBuf {
     exe.parent().map(|dir| dir.join("helpers")).unwrap_or_else(|| PathBuf::from("helpers"))
 }
 
-/// The chosen Whisper model in `%LOCALAPPDATA%\voice-to-text\whisper`.
+/// The chosen Whisper model in `%LOCALAPPDATA%\OpenVoiceType\models\whisper`.
 pub fn whisper_model(settings: &Settings) -> PathBuf {
     ovt_core::paths::whisper_dir().join(&settings.whisper_model)
 }
@@ -82,7 +82,7 @@ pub fn config(
     }
 }
 
-/// `claude.exe` (docs/plans/M8-windows.md, setup step 3): the native installer's `%USERPROFILE%\.local\bin` (not on
+/// `claude.exe` (docs/plans/M9-windows.md, setup step 3): the native installer's `%USERPROFILE%\.local\bin` (not on
 /// `PATH`), WinGet's links folder, npm's `claude.cmd`, then `PATH`. `VTT_CLAUDE_BIN` wins, as in dictate.sh.
 pub fn find_claude(
     exists: impl Fn(&Path) -> bool,

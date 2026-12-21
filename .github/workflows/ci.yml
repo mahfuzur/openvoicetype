@@ -95,7 +95,7 @@ jobs:
           cargo build --locked -p ovt-pipeline --bin ovt
           DICTATE=target/debug/ovt scripts/test-dictate.sh
 
-  # The Windows app (docs/plans/M8-windows.md): the same dictate.sh contract, run by Git for Windows' bash.
+  # The Windows app (docs/plans/M9-windows.md): the same dictate.sh contract, run by Git for Windows' bash.
   windows:
     runs-on: windows-latest
     defaults:

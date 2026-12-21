@@ -64,7 +64,7 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
   by its name, so a copy renamed (as tests do to fake a server) doesn't run. Test on `ubuntu:25.10` as well as 24.04.
 - Rust builds and tests run in Docker (`rust:1-bookworm`); Homebrew's cargo on the maintainer's Mac is broken (libgit2/llhttp).
 
-## Windows (M8, in progress, see docs/plans/M8-windows.md)
+## Windows (M9, in progress, see docs/plans/M9-windows.md)
 
 - A native Rust app in `windows/crates/openvoicetype` (Win32 through windows-rs). It does **not** run `dictate.sh`: under
   Git Bash a `refine` costs ~2.2 s of script time (209 ms on Linux; ~100 process starts at 15–60 ms each), and a native
@@ -77,8 +77,10 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
   - `DICTATE=target/debug/ovt scripts/test-dictate.sh`: the same contract test against the `ovt` CLI;
   - `evals/run.py --bin <ovt>`: the same evals.
 - `dictate.sh` still runs in Git Bash for the CLI (`OS=Windows`: `%APPDATA%`/`%LOCALAPPDATA%`/`%TEMP%` folders, no pre-start).
-- Windows folders: settings `%APPDATA%\voice-to-text`, models and logs `%LOCALAPPDATA%\voice-to-text\{whisper,s1-mini,logs}`,
-  state `%TEMP%\voice-to-text` (`ovt_core::paths`).
+- Windows folders: settings `%APPDATA%\voice-to-text`, models `%LOCALAPPDATA%\OpenVoiceType\models\{whisper,s1-mini}`,
+  logs `%LOCALAPPDATA%\voice-to-text\logs`, state `%TEMP%\voice-to-text` (`ovt_core::paths`).
+- Apple's engines (M5.6) are macOS-only: `ovt-pipeline` answers `CLEANUP=apple` as the script does on Linux and Windows
+  (Whisper's text, error `config`), and `FALLBACK_ENGINE=apple` means no S1-mini fallback.
 - Rust: one workspace at the repo root (`crates/` shared, `linux/crates/`, `windows/crates/`). Check Windows code from
   the Mac with `cargo clippy --target x86_64-pc-windows-gnu` in Docker; CI runs the real tests on `windows-latest`.
 

@@ -1,4 +1,4 @@
-# OpenVoiceType for Windows: the W1 test on a real PC (docs/plans/M8-windows.md).
+# OpenVoiceType for Windows: the W1 test on a real PC (docs/plans/M9-windows.md).
 #
 # Run it from the folder you unzipped the "OpenVoiceType-windows" CI artifact into (OpenVoiceType.exe, ovt.exe,
 # prompts\, evals\ and this script), in PowerShell:
@@ -34,7 +34,7 @@ $Downloads = @(
     @{ Name = 'llama.cpp b11371 (CPU)'; Url = 'https://github.com/ggml-org/llama.cpp/releases/download/b11371/llama-b11371-bin-win-cpu-x64.zip'
        Sha = '085d650f1b4b0725a32c2421b970da5c5d2f769202cd16f89591ac9dcce835c6'; Dir = 'helpers\llama' }
 )
-$ModelDir = Join-Path $env:LOCALAPPDATA 'voice-to-text\whisper'
+$ModelDir = Join-Path $env:LOCALAPPDATA 'OpenVoiceType\models\whisper'
 $Model = Join-Path $ModelDir 'ggml-large-v3-turbo-q5_0.bin'
 $ModelUrl = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin'
 $ModelSha = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2'

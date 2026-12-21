@@ -1,4 +1,4 @@
-//! OpenVoiceType for Windows (docs/plans/M8-windows.md, W2): a tray app that records while the hotkey is down (or
+//! OpenVoiceType for Windows (docs/plans/M9-windows.md, W2): a tray app that records while the hotkey is down (or
 //! between two presses), transcribes with Whisper, cleans up with the user's own Claude Code (or S1-mini, or an
 //! OpenAI-compatible endpoint) through `ovt-pipeline`, and pastes into the window that was in front.
 //!

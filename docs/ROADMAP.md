@@ -2,7 +2,7 @@
 
 *Called Voice to Text up to v0.1.1 (renamed in M5).*
 
-**Goal:** a free, open-source dictation app for macOS (and Linux, from M7, and Windows, from M8). Press a hotkey, speak, and well-formatted text appears in
+**Goal:** a free, open-source dictation app for macOS (and Linux, from M7, and Windows, from M9). Press a hotkey, speak, and well-formatted text appears in
 the focused app. Whisper runs locally, and cleanup is done by **the AI subscription the user already pays for**,
 through its CLI, with no API keys. Local models and API keys are options too.
 
@@ -54,7 +54,7 @@ post-processing, rich paste, and the eval harness (`evals/`). Eval: 30% → **10
 | M5.6 | Apple on-device engines | 6–8 days | ◐ Planned (2026-10-18) ([plan](plans/M5.6-apple-on-device.md)) | On macOS 26+, Apple's SpeechAnalyzer as a speech engine and Apple's on-device language model as a cleanup engine and offline fallback: the whole pipeline on the Mac with nothing to download |
 | M6 | More providers | 3–4 days | Not started | Turns it into a platform: pick Codex, Gemini, Ollama or an API as well as Claude and S1-mini |
 | M7 | Linux app | 35–50 days | ◐ P0 done, P1 spike 1 merged (2026-10-03) ([plan](plans/M7-linux.md)) | Requested in [#14](https://github.com/mahfuzur/openvoicetype/issues/14): a native Rust + GTK4 app with full parity, sharing `dictate.sh`, the prompts and the evals |
-| M8 | Windows app | 25–35 days after W0 | ◐ W0 started (2026-10-03) ([plan](plans/M8-windows.md)) | A native Rust app for Windows 11 with full parity. The cleanup pipeline is in Rust (`dictate.sh` costs ~2 s per dictation under Git Bash), held equal to the script by golden tests and the shared evals |
+| M9 | Windows app | 25–35 days after W0 | ◐ W0 started (2026-10-03) ([plan](plans/M9-windows.md)) | A native Rust app for Windows 11 with full parity. The cleanup pipeline is in Rust (`dictate.sh` costs ~2 s per dictation under Git Bash), held equal to the script by golden tests and the shared evals |
 
 M3 matters most for adoption: people don't keep using a slow dictation tool.
 
@@ -339,9 +339,9 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
   or install the extension.
 - **Full parity before the first release:** one release, with internal checkpoints (P0–P7).
 
-## M8: Windows app
+## M9: Windows app
 
-> **Detailed plan and task tracking:** [plans/M8-windows.md](plans/M8-windows.md).
+> **Detailed plan and task tracking:** [plans/M9-windows.md](plans/M9-windows.md).
 
 - **The pipeline in Rust:** `crates/ovt-pipeline` does what `dictate.sh` does after Whisper (prompts, Claude, the
   OpenAI-compatible endpoint, S1-mini, the meaning guard, post-processing), because the script costs ~2 s per dictation

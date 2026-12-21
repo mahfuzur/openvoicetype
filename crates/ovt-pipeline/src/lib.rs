@@ -1,4 +1,4 @@
-//! The dictation pipeline of `scripts/dictate.sh`, in Rust, for the Windows app (docs/plans/M8-windows.md): under Git
+//! The dictation pipeline of `scripts/dictate.sh`, in Rust, for the Windows app (docs/plans/M9-windows.md): under Git
 //! Bash the script costs ~2 s per dictation, and a native `claude.exe` can't read its fifo.
 //!
 //! **`dictate.sh` is the specification.** Each function names the shell function it follows, and the golden tests

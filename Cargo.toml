@@ -1,5 +1,5 @@
 # OpenVoiceType's Rust code: the logic shared by the Linux and Windows apps (crates/), and each app (linux/crates/,
-# windows/crates/; docs/plans/M7-linux.md and M8-windows.md). The macOS app is Swift (app/).
+# windows/crates/; docs/plans/M7-linux.md and M9-windows.md). The macOS app is Swift (app/).
 [workspace]
 resolver = "2"
 members = ["crates/*", "windows/crates/*"]
