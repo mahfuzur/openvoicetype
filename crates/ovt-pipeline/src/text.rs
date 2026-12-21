@@ -184,7 +184,51 @@ pub fn system_prompt(config: &Config) -> String {
     prompt
 }
 
-/// `user_message` (a dictation): the context line, the vocabulary, a `<keep>` line for each snippet trigger in the
+/// `screen_block`: the `<screen>` block of the user message, from `CONTEXT_FILE` (the app's JSON: `title`, `before`,
+/// `after`): what is on screen around the cursor, as a spelling hint for the online engine. The title is cut to 200
+/// characters, the text before the cursor to its last 1,500 and the text after it to its first 500. Tags inside the
+/// data are neutralized, so text on screen can't close the block or pose as the transcript. None without a file, or
+/// with nothing in it. The number is how many characters were sent (the script's `CONTEXT_FILE.chars`, for the log).
+pub fn screen_block(config: &Config) -> Option<(String, usize)> {
+    let path = config.context_file.as_ref().filter(|path| !path.as_os_str().is_empty())?;
+    let Value::Object(context) = serde_json::from_slice::<Value>(&std::fs::read(path).ok()?).ok()? else {
+        return None;
+    };
+    let clean = |name: &str, limit: usize, from_end: bool| {
+        // A list, an object or a boolean (a reference in perl) counts as no text.
+        let text = snippet_field(context.get(name)).unwrap_or_default();
+        let text = replace_all(re!(r"[\x00-\x08\x0B\x0C\x0E-\x1F]"), &text, "");
+        let length = text.chars().count();
+        let text: String = if length <= limit {
+            text
+        } else if from_end {
+            text.chars().skip(length - limit).collect()
+        } else {
+            text.chars().take(limit).collect()
+        };
+        let tag = re!(r"(?i)<(/?)(screen|before_cursor|after_cursor|transcript|context|vocabulary|keep)(?=[\s>/])");
+        subst(tag, &text, |caps| format!("&lt;{}{}", &caps[1], &caps[2])).0
+    };
+    let title = replace_all(re!(r"\s+"), &clean("title", 200, false), " ").replace('"', "'");
+    let (before, after) = (clean("before", 1500, true), clean("after", 500, false));
+    let filled = |text: &str| is_match(re!(r"\S"), text);
+    if !filled(&title) && !filled(&before) && !filled(&after) {
+        return None;
+    }
+    let mut block = format!("<screen title=\"{title}\">\n");
+    if filled(&before) {
+        block.push_str(&format!("<before_cursor>\n{before}\n</before_cursor>\n"));
+    }
+    if filled(&after) {
+        block.push_str(&format!("<after_cursor>\n{after}\n</after_cursor>\n"));
+    }
+    block.push_str("</screen>\n");
+    let chars = [&title, &before, &after].iter().map(|text| text.chars().count()).sum();
+    Some((block, chars))
+}
+
+/// `user_message` (a dictation): the context line, the vocabulary, the `<screen>` block when the app sent on-screen
+/// context, a `<keep>` line for each snippet trigger in the
 /// transcript (the model keeps them word for word, and `finish_text` puts the text in), then the transcript. Command
 /// Mode: `command_message`.
 /// It ends with a newline (the one-shot call pipes it as it is; the others take it through `$(…)`).
@@ -196,6 +240,9 @@ pub fn user_message(config: &Config, dictionary: &Dictionary, raw: &str) -> Stri
     let mut message = format!("<context app=\"{}\" mode=\"{}\"/>\n", config.app_name.replace('"', ""), config.mode);
     if !vocab.is_empty() {
         message.push_str(&format!("<vocabulary>{vocab}</vocabulary>\n"));
+    }
+    if let Some((block, _)) = screen_block(config) {
+        message.push_str(&block);
     }
     let found = Snippets::load(config).found(raw);
     if !found.is_empty() {
@@ -540,7 +587,8 @@ pub fn post_process(config: &Config, dictionary: &Dictionary, text: &str) -> Str
             re!(r"(?i)&lt;(/?)(original|current_text|instruction|previous_instruction|context|vocabulary)(?=[\s>/])");
         text = subst(tag, &text, |caps| format!("<{}{}", &caps[1], &caps[2])).0;
     } else {
-        text = replace_all(re!(r"</?(?:transcript|context|vocabulary|keep)[^>]*>"), &text, "");
+        let tags = re!(r"</?(?:transcript|context|vocabulary|keep|screen|before_cursor|after_cursor)[^>]*>");
+        text = replace_all(tags, &text, "");
         text = subst(re!(r"([\w.+-]+@[\w-]+(?:\.[\w-]+)+)"), &text, |caps| lowercase(&caps[1])).0;
         text = subst(re!(r"(?i)\b(\d{1,2}(?::\d{2})?) ?([ap])m\b"), &text, |caps| {
             format!("{} {}M", &caps[1], caps[2].to_uppercase())

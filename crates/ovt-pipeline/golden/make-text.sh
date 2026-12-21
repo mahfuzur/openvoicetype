@@ -24,7 +24,8 @@ cd "$REPO" || exit 1
 eval "$(sed -n '/^load_dictionary()/,/^}/p; /^trim()/,/^}/p; /^vocabulary()/,/^}/p; /^whisper_prompt()/,/^}/p
   /^system_prompt()/,/^}/p; /^user_message()/,/^}/p; /^post_process()/,/^}/p; /^meaning_guard()/,/^}/p
   /^s1_control_line()/,/^}/p; /^format_resets()/,/^}/p; /^command_message()/,/^}/p; /^command_source()/,/^}/p
-  /^word_count()/p; /^log_safe()/p; /^one_line()/p; /^finish_text()/p; /^snippets()/,/^}/p' "$D")"
+  /^word_count()/p; /^log_safe()/p; /^one_line()/p; /^finish_text()/p; /^snippets()/,/^}/p
+  /^screen_block()/,/^}/p' "$D")"
 eval "$(sed -n "/^FALLBACK_PROMPT=/,/final text\.'\$/p; /^HALLUCINATIONS=/p" "$D")"
 unset WHISPER_STYLE
 eval "$(sed -n '/^WHISPER_STYLE=/p' "$D")"
@@ -38,7 +39,8 @@ clean_transcript() {
   printf '%s' "$out"
 }
 for f in load_dictionary trim vocabulary whisper_prompt system_prompt user_message post_process meaning_guard \
-  s1_control_line format_resets command_message command_source word_count log_safe one_line finish_text snippets; do
+  s1_control_line format_resets command_message command_source word_count log_safe one_line finish_text snippets \
+  screen_block; do
   declare -F "$f" >/dev/null || { echo "make-text.sh: $f not found in $D" >&2; exit 1; }
 done
 [[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && "$JOIN" == *one_line*HALLUCINATIONS*fi ]] ||
@@ -50,6 +52,7 @@ reset_vars() {
   JOB=cleanup MODE=default APP_NAME="" VOCAB="" VTT_VOCAB="" WHISPER_PROMPT=on WHISPER_STYLE="$DEFAULT_STYLE"
   LOG_TEXT=off PROMPTS_DIR="$REPO/prompts" PROMPT_FILE="$WORK/none/prompt.txt"
   DICTIONARY_FILE="$WORK/none/dictionary.txt" COMMAND_FILE="" SNIPPETS_FILE="$WORK/none/snippets.json" SNIPPETS_NOW=""
+  CONTEXT_FILE=""
 }
 
 # Runs one case and writes its output to out/<id> and the exit status to out/<id>.status, the way the script's
@@ -68,6 +71,12 @@ run_case() {
     finish_text) out="$(printf '%s' "$1" | finish_text)" || status=$? ;;
     snippets_match) out="$(printf '%s' "$1" | snippets match)" || status=$? ;;
     snippets_found) out="$(printf '%s' "$1" | snippets found)" || status=$? ;;
+    screen_block) # printed straight into the user message: keep the final newline
+      out="$(screen_block || exit; printf x)" || status=$?
+      out="${out%x}" ;;
+    screen_chars) # the size screen_block leaves for the log, or nothing
+      screen_block >/dev/null || status=$?
+      out="$(cat "$CONTEXT_FILE.chars" 2>/dev/null)" ;;
     clean_transcript) out="$(clean_transcript "$1")" || status=$? ;;
     is_hallucination) if printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | grep -Eq "$HALLUCINATIONS"; then out=true; else out=false; fi ;;
     load_dictionary) out="$(printf '%s\036' "${DICT_TERMS[@]+"${DICT_TERMS[@]}"}"; printf '\035%s' "$REPLACEMENTS")" ;;
@@ -105,6 +114,12 @@ perl -MJSON::PP -e '
       push @set, "COMMAND_FILE=" . quote("$dir/command.json");
     }
     push @set, "COMMAND_FILE=" . quote("$dir/missing.json") if $case->{command_missing};
+    if (exists $case->{context}) { # on-screen context: the text of the file, or the object as JSON
+      my $context = $case->{context};
+      write_file("$dir/context.json", ref $context ? JSON::PP->new->canonical->encode($context) : $context);
+      push @set, "CONTEXT_FILE=" . quote("$dir/context.json");
+    }
+    push @set, "CONTEXT_FILE=" . quote("$dir/missing-context.json") if $case->{context_missing};
     if (exists $case->{snippets}) { # the text of the file, or the list as JSON
       my $snippets = $case->{snippets};
       write_file("$dir/snippets.json", ref $snippets ? JSON::PP->new->canonical->encode($snippets) : $snippets);

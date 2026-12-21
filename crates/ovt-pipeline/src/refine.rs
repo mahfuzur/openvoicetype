@@ -31,6 +31,8 @@ pub struct Report {
     pub openai_ms: u64,
     pub s1_ms: u64,
     pub apple_ms: u64,
+    /// How many characters of on-screen context the online engine was sent (never what they were), for the log.
+    pub screen: Option<usize>,
 }
 
 impl Report {
@@ -69,6 +71,9 @@ impl Report {
             line += &format!(" apple={}ms", self.apple_ms);
         }
         line += &format!(" refine={}", self.status);
+        if let Some(chars) = self.screen {
+            line += &format!(" screen={chars}");
+        }
         if !self.error.is_empty() {
             line += &format!(" error={}", self.error);
         }
@@ -257,7 +262,11 @@ impl Session {
         let system_prompt = text::system_prompt(&c);
         let message = match c.job {
             Job::Command => text::command_message(&c, &self.dictionary, raw),
-            Job::Cleanup => text::user_message(&c, &self.dictionary, raw),
+            Job::Cleanup => {
+                // The script's screen_block leaves the size in a side file as the message is built.
+                r.screen = text::screen_block(&c).map(|(_, chars)| chars);
+                text::user_message(&c, &self.dictionary, raw)
+            }
         };
         let t0 = Instant::now();
         let outcome = if engine == "openai" {
@@ -518,6 +527,46 @@ mod tests {
             let command = Config { job: Job::Command, command_file: Some(command_file), ..config };
             let report = Session::start(command).finish("make it louder");
             assert_eq!((report.status.as_str(), report.result.as_str()), ("ok", "MY ADDRESS [MAKE IT LOUDER]"));
+        }
+
+        /// On-screen context goes to the online engine as a block; only its size is logged, and a command gets none.
+        #[test]
+        fn screen_context_is_sent_and_only_its_size_logged() {
+            let base = config("session-screen");
+            let dir = base.state_dir.parent().unwrap().to_path_buf();
+            let context = dir.join("context.json");
+            std::fs::write(&context, r#"{"title": "Budget \"Q3\"", "before": "Dear Siobhan,", "after": ""}"#).unwrap();
+            let dump = dir.join("message.txt");
+            let fake = dir.join("claude");
+            let script =
+                format!("#!/bin/sh\nFAKE_CLAUDE_DUMP='{}' exec '{}' \"$@\"\n", dump.display(), base.claude_bin);
+            std::fs::write(&fake, script).unwrap();
+            std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            let config = Config {
+                claude_bin: fake.to_string_lossy().into_owned(),
+                context_file: Some(context),
+                claude_prestart: false,
+                ..base
+            };
+            let report = Session::start(config.clone()).finish("please send the report to shivon today");
+            assert_eq!((report.status.as_str(), report.screen), ("ok", Some(24)));
+            assert_eq!(report.result, "PLEASE SEND THE REPORT TO SHIVON TODAY");
+            let sent = std::fs::read_to_string(&dump).unwrap();
+            assert!(
+                sent.contains(
+                    "<screen title=\"Budget 'Q3'\">\n<before_cursor>\nDear Siobhan,\n</before_cursor>\n</screen>\n"
+                ),
+                "{sent}"
+            );
+            let log = std::fs::read_to_string(&config.log_file).unwrap();
+            assert!(log.contains(" refine=ok screen=24 mode=default\n") && !log.contains("Siobhan"), "{log}");
+            std::fs::remove_file(&dump).unwrap();
+            let command_file = dir.join("command.json");
+            std::fs::write(&command_file, r#"{"target":"selection","original":"hello"}"#).unwrap();
+            let command = Config { job: Job::Command, command_file: Some(command_file), ..config };
+            let report = Session::start(command).finish("make it louder");
+            assert_eq!((report.status.as_str(), report.screen), ("ok", None));
+            assert!(!std::fs::read_to_string(&dump).unwrap().contains("<screen"));
         }
 
         /// `CLEANUP=apple` off the Mac: Whisper's text, error "config", no S1-mini (as the script).

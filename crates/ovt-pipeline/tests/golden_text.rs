@@ -38,6 +38,16 @@ fn config(case: &Value, dir: &Path) -> Config {
     if !case["command"].is_null() || case["command_missing"] == json!(true) {
         vars.insert("VTT_COMMAND_FILE".into(), command_file.to_string_lossy().into());
     }
+    // On-screen context: the app's file, as text or as JSON.
+    let context_file = dir.join("context.json");
+    match &case["context"] {
+        Value::Null => {}
+        Value::String(raw) => std::fs::write(&context_file, raw).unwrap(),
+        object => std::fs::write(&context_file, object.to_string()).unwrap(),
+    }
+    if !case["context"].is_null() || case["context_missing"] == json!(true) {
+        vars.insert("VTT_CONTEXT_FILE".into(), context_file.to_string_lossy().into());
+    }
     // The case's snippets file (none: a missing one, never the user's own). The generator runs in UTC.
     let snippets_file = dir.join("snippets.json");
     match &case["snippets"] {
@@ -74,6 +84,9 @@ fn run(case: &Value, dir: &Path) -> Value {
             return if found.is_empty() { Value::Null } else { json!(found.join("\n")) };
         }
         "finish_text" => text::finish_text(&config, &dictionary, &arg(0)),
+        "screen_block" => text::screen_block(&config).map(|(block, _)| block).unwrap_or_default(),
+        // What the script leaves in CONTEXT_FILE.chars ("" when it sends no block).
+        "screen_chars" => text::screen_block(&config).map(|(_, chars)| chars.to_string()).unwrap_or_default(),
         "trim" => text::trim(&arg(0)).to_string(),
         "word_count" => text::word_count(&arg(0)).to_string(),
         "vocabulary" => text::vocabulary(&config, &dictionary),

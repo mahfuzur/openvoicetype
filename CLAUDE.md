@@ -82,6 +82,8 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
 - Snippets are in `ovt-pipeline` too (`text::Snippets`, `finish_text`, `snippet_match`; the same file name in
   `%APPDATA%\voice-to-text`). `{date}` and `{time}` use English names (the script's C locale), and `TZ=UTC` is honoured
   by `Config.utc` because Windows has no `TZ` (the tests set it with `SNIPPETS_NOW`).
+- On-screen context is in `ovt-pipeline` too (`text::screen_block`, `Config.context_file`). The size for the log is
+  kept in `Report.screen`; there is no `.chars` side file.
 - `scripts/test-dictate.sh`: a check that `ovt` should answer too runs through `dictate …`, or `"${PROGRAM[@]}" …`
   after `env`; one that only fits the script keeps `bash "$D" …`. `crates/ovt-pipeline/tests/fake-claude` follows
   `scripts/testdata/fake-claude`.

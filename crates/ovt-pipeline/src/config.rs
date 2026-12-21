@@ -75,6 +75,9 @@ pub struct Config {
     pub utc: bool,
     /// `VTT_COMMAND_FILE`: Command Mode's JSON (target, original, current, turns).
     pub command_file: Option<PathBuf>,
+    /// `VTT_CONTEXT_FILE`: on-screen context (opt-in in the app), as JSON: the window title and the text before and
+    /// after the cursor. It goes to the online engine as a spelling hint, never to S1-mini.
+    pub context_file: Option<PathBuf>,
 
     pub state_dir: PathBuf,
     pub log_file: PathBuf,
@@ -128,6 +131,7 @@ impl Default for Config {
             snippets_now: String::new(),
             utc: false,
             command_file: None,
+            context_file: None,
             state_dir: ovt_core::paths::state_dir(),
             log_file: ovt_core::paths::log_file(),
             log_text: false,
@@ -258,6 +262,7 @@ impl Config {
         c.snippets_now = var("SNIPPETS_NOW").unwrap_or_default();
         c.utc = var("TZ").is_some_and(|tz| matches!(tz.as_str(), "UTC" | "UTC0" | "GMT" | "GMT0" | "Etc/UTC"));
         c.command_file = var("VTT_COMMAND_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
+        c.context_file = var("VTT_CONTEXT_FILE").map(PathBuf::from);
         if let Some(v) = var("VTT_LOG_FILE") {
             c.log_file = v.into();
         }
