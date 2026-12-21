@@ -310,6 +310,27 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Eval.** `evals/run.py --command` runs the 20 cases in `evals/command_cases.json`. Check types include `equals`,
   `max_chars` and `max_sentences`. `evals/run.py --cold` times a plain one-shot `claude -p`, for comparison.
 
+## Snippets (M5.5 C12)
+
+- `~/.config/voice-to-text/snippets.json` (`SNIPPETS_FILE`, `VTT_SNIPPETS_FILE`; 0600): `[{"trigger", "text"}]`, trigger up
+  to 60 characters, text up to 4,000. The app edits it in Settings → Dictionary (`SnippetsFile.swift`); the script does
+  the inserting, so the CLI and the Linux app get it too.
+- `snippets match | found | swap` in `dictate.sh` (one Perl program):
+  - `match`: a dictation that is exactly a trigger (lower case, letters, digits and apostrophes only) becomes the text.
+    `refine_text` returns early with `REFINE_STATUS=snippet`, `ENGINE=none`: no model, no post-processing, exit 0.
+  - `found`: the triggers inside a transcript, for `<keep>` tags in `user_message()`; `prompts/system.md` tells the model
+    to leave them word for word.
+  - `swap`: replaces them. It runs in `finish_text` (`post_process | snippets swap`), after the meaning guard and the
+    reflow, so the saved text is never rewritten and never sent to a model.
+- `post_process` itself is unchanged and is still what a command uses: Command Mode leaves snippets alone.
+- Whole words only, any case, longest trigger first, all in one pass (a snippet's own text is never searched).
+  `SnippetsFile.normalized` must agree with the script's `norm`.
+- `{date}`, `{date:iso}`, `{time}`, `{time:24}`, `{day}`, `{month}`, `{year}`, `{weekday}`; `SNIPPETS_NOW` (epoch seconds)
+  fixes the clock for tests.
+- Apple's model and S1-mini get no `<keep>` (they don't follow instructions): a trigger they reword isn't replaced.
+- Tests: `test-dictate.sh` (the `snippet:` cases; `FAKE_CLAUDE_DUMP` shows what the model was sent), `test-app.sh`, and
+  the eval cases `snippet-in-sentence` and `snippet-kept-verbatim` (a case's `snippets` field is its own file).
+
 ## Apple on-device engines (M5.6, see docs/plans/M5.6-apple-on-device.md)
 
 - **`ovt-apple`** (`app/AppleHelper/`, its own SwiftPM package: tools 6.2, macOS 26, Swift 5 mode) runs SpeechAnalyzer and

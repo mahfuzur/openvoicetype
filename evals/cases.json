@@ -507,5 +507,38 @@
         "AWS"
       ]
     }
+  },
+  {
+    "id": "snippet-in-sentence",
+    "source": "snippets (M5.5 C12): the trigger stays, and its text goes in after the cleanup",
+    "mode": "email",
+    "input": "um you can book a time with me using my calendar link any day next week",
+    "snippets": {
+      "my calendar link": "https://cal.example.com/sherlock"
+    },
+    "checks": {
+      "contains": [
+        "https://cal.example.com/sherlock"
+      ],
+      "not_contains": [
+        "my calendar link",
+        "um"
+      ]
+    }
+  },
+  {
+    "id": "snippet-kept-verbatim",
+    "source": "snippets (M5.5 C12): a trigger the cleanup would otherwise respell",
+    "mode": "default",
+    "input": "please attach the w nine form and send it to the accountant by friday",
+    "snippets": {
+      "w nine form": "Form W-9 (rev. March 2024)"
+    },
+    "checks": {
+      "contains": [
+        "Form W-9 (rev. March 2024)",
+        "Friday"
+      ]
+    }
   }
 ]

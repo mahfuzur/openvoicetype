@@ -23,6 +23,8 @@ enum PipelineSelfTest {
         var seconds = 1.0
         var plan: CommandPlan?
         var environment: [String: String] = [:]
+        /// A snippets file for this case (the other cases have none: HOME is the test's own).
+        var snippets: [[String: String]] = []
         var settings: (AppSettings) -> Void = { _ in }
         /// Reports each check with `check(name, passed, detail)`.
         let verify: (Run, (String, Bool, String) -> Void) -> Void
@@ -86,7 +88,14 @@ enum PipelineSelfTest {
         settings.speechEngine = "apple"
         settings.logText = false
         test.settings(settings)
-        dictation.testEnvironment = test.environment
+        var environment = test.environment
+        let snippets = directory.appendingPathComponent("selftest-snippets.json")
+        try? FileManager.default.removeItem(at: snippets)
+        if !test.snippets.isEmpty, let data = try? JSONSerialization.data(withJSONObject: test.snippets) {
+            try? data.write(to: snippets)
+            environment["VTT_SNIPPETS_FILE"] = snippets.path
+        }
+        dictation.testEnvironment = environment
 
         let wav = directory.appendingPathComponent("selftest-\(UUID().uuidString).wav")
         writeRecording(to: wav, seconds: test.seconds)
@@ -170,6 +179,7 @@ enum PipelineSelfTest {
                     expectedSelection: selected, source: .ax)
     }
 
+    private static let address = [["trigger": "my address", "text": "221B Baker Street\nLondon"]]
     private static let withCleanup: [Dictation.State] = [.starting, .transcribing, .polishing, .idle]
     private static let withoutCleanup: [Dictation.State] = [.starting, .transcribing, .idle]
 
@@ -236,6 +246,22 @@ enum PipelineSelfTest {
             // Under four words the script doesn't ask a model; the Claude started for it must still go away.
             check("text unchanged", result?.text == "Hello there." && result?.cleanupFailed == false, describe(run.outcome))
             check("no model ran", result?.details.engine == "none", describe(run.outcome))
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "a snippet's trigger", environment: ["FAKE_APPLE_TEXT": "My address."], snippets: address) { run, check in
+            let result = text(run)
+            check("the snippet's text", result?.text == "221B Baker Street\nLondon" && result?.cleanupFailed == false,
+                  describe(run.outcome))
+            check("no model ran", result?.details.status == "snippet" && result?.details.engine == "none",
+                  "status=\(result?.details.status ?? "") " + describe(run.outcome))
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "a snippet inside a sentence",
+             environment: ["FAKE_APPLE_TEXT": "Please send the parcel to my address today."], snippets: address) { run, check in
+            let result = text(run)
+            // The stand-in Claude answers in capitals; the snippet goes in afterwards, as saved.
+            check("cleaned, then the snippet put in", result?.text == "PLEASE SEND THE PARCEL TO 221B Baker Street\nLondon TODAY."
+                && result?.details.engine == "claude", describe(run.outcome))
             common(run, states: withCleanup, check)
         },
         Case(name: "recording too short", seconds: 0.2) { run, check in
