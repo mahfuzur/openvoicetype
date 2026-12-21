@@ -85,6 +85,10 @@ pub fn transcribe(
         return nothing(seconds);
     }
     let t0 = Instant::now();
+    // `SPEECH_ENGINE=apple`: Apple's SpeechAnalyzer needs macOS, so it's Whisper, with the script's line.
+    if config.speech_engine == "apple" {
+        log(config, "WARN Apple speech unavailable or failed, using Whisper");
+    }
     if !model.is_file() {
         log(config, &format!("ERROR Whisper model not found: {}", model.display()));
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("Whisper model not found: {}", model.display())));

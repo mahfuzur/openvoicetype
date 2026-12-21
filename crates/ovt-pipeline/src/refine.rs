@@ -1,5 +1,8 @@
-//! `refine_text`, `try_online`, `try_s1`, `cmd_refine`, `cmd_command`, `write_result`: the cleanup dispatcher and its
-//! report, the same statuses, exit codes and result-file JSON as the script.
+//! `refine_text`, `try_online`, `try_s1`, `try_apple`, `try_fallback`, `cmd_refine`, `cmd_command`, `write_result`: the
+//! cleanup dispatcher and its report, the same statuses, exit codes and result-file JSON as the script.
+//!
+//! Apple's on-device engines (`CLEANUP=apple`, `FALLBACK_ENGINE`) exist only on macOS, where the Swift app runs
+//! `dictate.sh`. This pipeline is the Windows and Linux one, so it answers as the script does off the Mac: unavailable.
 
 use crate::claude::{self, blank, chomp, Prestart, Prestarted};
 use crate::config::{Config, Job};
@@ -11,7 +14,8 @@ use std::time::Instant;
 /// `REFINE_STATUS` and the details the result file carries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// ok | s1 | s1-fallback | skipped | failed-fallback-raw | guard-raw (Command Mode: ok | failed)
+    /// ok | s1 | s1-fallback | skipped | failed-fallback-raw | guard-raw (Command Mode: ok | failed). The script's
+    /// apple and apple-fallback need macOS.
     pub status: String,
     /// claude | openai | s1 | none
     pub engine: String,
@@ -26,14 +30,16 @@ pub struct Report {
     pub claude_ms: u64,
     pub openai_ms: u64,
     pub s1_ms: u64,
+    pub apple_ms: u64,
 }
 
 impl Report {
-    /// `cmd_refine`'s exit code: 3 failed-fallback-raw, 4 s1-fallback, 5 guard-raw, else 0. Command Mode: 3 if failed.
+    /// `cmd_refine`'s exit code: 3 failed-fallback-raw, 4 an on-device engine replaced the online one, 5 guard-raw,
+    /// else 0. Command Mode: 3 if failed.
     pub fn exit_code(&self) -> i32 {
         match self.status.as_str() {
             "failed-fallback-raw" | "failed" => 3,
-            "s1-fallback" => 4,
+            "s1-fallback" | "apple-fallback" => 4,
             "guard-raw" => 5,
             _ => 0,
         }
@@ -51,6 +57,22 @@ impl Report {
             ("status", &self.status),
         ]);
         serde_json::to_string(&fields).unwrap_or_default()
+    }
+
+    /// `cleanup_timings`: stage times, the outcome, and why the engine failed.
+    pub fn timings(&self, config: &Config) -> String {
+        let mut line = format!("claude={}ms s1={}ms", self.claude_ms, self.s1_ms);
+        if config.online_engine() == "openai" {
+            line += &format!(" openai={}ms", self.openai_ms);
+        }
+        if config.cleanup == "apple" || self.apple_ms != 0 {
+            line += &format!(" apple={}ms", self.apple_ms);
+        }
+        line += &format!(" refine={}", self.status);
+        if !self.error.is_empty() {
+            line += &format!(" error={}", self.error);
+        }
+        line
     }
 
     fn new(result: &str, status: &str) -> Report {
@@ -93,7 +115,13 @@ impl Session {
     /// it now (`claude_prestart`'s background `srv_start s1-server`).
     pub fn wants_s1(&self) -> bool {
         let c = &self.config;
-        self.offline_at_start && c.job == Job::Cleanup && c.s1_fallback && c.mode != "code" && c.s1_model.is_file()
+        self.offline_at_start && c.job == Job::Cleanup && c.s1_fallback && c.mode != "code" && self.fallback_uses_s1()
+    }
+
+    /// `fallback_uses_s1`: S1-mini is installed and `FALLBACK_ENGINE` doesn't name Apple's model (which, off the Mac,
+    /// is never the one to use).
+    fn fallback_uses_s1(&self) -> bool {
+        self.config.fallback_engine != "apple" && self.config.s1_model.is_file()
     }
 
     /// How S1-mini gets ready before it's used (`refine_s1`'s `srv_start s1-server`): the app starts its server and
@@ -120,19 +148,26 @@ impl Session {
         let mut r = Report::new(raw, "skipped");
         let c = self.config.clone();
         if c.refine && c.mode != "raw" && text::word_count(raw) >= c.refine_min_words {
-            if c.cleanup == "s1" {
-                // S1-mini has no code style: code mode keeps the raw text (post-processing still runs).
-                if c.mode != "code" && !self.try_s1(&mut r, raw, "s1") {
+            if c.cleanup == "s1" || c.cleanup == "apple" {
+                if c.mode == "code" {
+                    // The on-device engines have no code style: code mode keeps the raw text (post-processing still
+                    // runs).
+                } else if c.cleanup == "s1" {
+                    if !self.try_s1(&mut r, raw, "s1") {
+                        r.status = "failed-fallback-raw".into();
+                    }
+                } else if let Err(error) = self.try_apple(&mut r) {
                     r.status = "failed-fallback-raw".into();
+                    r.error = error.into();
                 }
             } else {
                 self.try_online(&mut r, raw);
-                if r.status == "failed-fallback-raw" && c.s1_fallback && c.mode != "code" && c.s1_model.is_file() {
-                    self.try_s1(&mut r, raw, "s1-fallback");
+                if r.status == "failed-fallback-raw" && c.s1_fallback && c.mode != "code" {
+                    self.try_fallback(&mut r, raw);
                 }
             }
         }
-        if c.meaning_guard && matches!(r.status.as_str(), "ok" | "s1" | "s1-fallback") {
+        if c.meaning_guard && matches!(r.status.as_str(), "ok" | "s1" | "s1-fallback" | "apple" | "apple-fallback") {
             if let Some(reason) = text::meaning_guard(raw, &r.result) {
                 log(
                     &c,
@@ -265,17 +300,24 @@ impl Session {
         }
     }
 
+    /// `try_apple`: Apple's on-device model. There is no `ovt-apple` helper off the Mac (`apple_helper` fails), so
+    /// this is the script's "config" failure, with its log line; the time is still reported.
+    fn try_apple(&mut self, r: &mut Report) -> Result<(), &'static str> {
+        let t0 = Instant::now();
+        log(&self.config, "WARN apple failed: config: Apple Intelligence unavailable");
+        r.apple_ms = ms(t0);
+        Err("config")
+    }
+
+    /// `try_fallback`: when the online engine is unavailable. The script tries Apple's model first where it's
+    /// available (never here), then S1-mini unless `FALLBACK_ENGINE=apple`.
+    fn try_fallback(&mut self, r: &mut Report, raw: &str) -> bool {
+        self.fallback_uses_s1() && self.try_s1(r, raw, "s1-fallback")
+    }
+
     /// `cleanup_timings`: stage times, the outcome, and why the online engine failed.
     fn timings(&self, r: &Report) -> String {
-        let mut line = format!("claude={}ms s1={}ms", r.claude_ms, r.s1_ms);
-        if self.config.online_engine() == "openai" {
-            line += &format!(" openai={}ms", r.openai_ms);
-        }
-        line += &format!(" refine={}", r.status);
-        if !r.error.is_empty() {
-            line += &format!(" error={}", r.error);
-        }
-        line
+        r.timings(&self.config)
     }
 
     fn app(&self) -> String {
@@ -314,8 +356,9 @@ mod tests {
     fn exit_codes() {
         let code = |status: &str| Report { status: status.into(), ..Report::default() }.exit_code();
         assert_eq!(
-            ["ok", "s1", "skipped", "failed-fallback-raw", "s1-fallback", "guard-raw", "failed"].map(code),
-            [0, 0, 0, 3, 4, 5, 3]
+            ["ok", "s1", "skipped", "failed-fallback-raw", "s1-fallback", "apple-fallback", "guard-raw", "failed"]
+                .map(code),
+            [0, 0, 0, 3, 4, 4, 5, 3]
         );
     }
 
@@ -411,6 +454,39 @@ mod tests {
             let log = std::fs::read_to_string(&config.log_file).unwrap();
             assert!(log.contains(" OFFLINE skipping claude\n"), "{log}");
             assert!(log.contains(" refine=failed-fallback-raw error=offline mode=default app=\"Notes\"\n"), "{log}");
+        }
+
+        /// `CLEANUP=apple` off the Mac: Whisper's text, error "config", no S1-mini (as the script).
+        #[test]
+        fn apple_cleanup_is_unavailable() {
+            let config = Config { cleanup: "apple".into(), ..config("session-apple") };
+            let report = Session::start(config.clone()).finish("we need to deploy it to the cluster today");
+            assert_eq!(
+                (report.status.as_str(), report.engine.as_str(), report.error.as_str(), report.exit_code()),
+                ("failed-fallback-raw", "none", "config", 3)
+            );
+            assert_eq!(report.result, "we need to deploy it to the cluster today");
+            let log = std::fs::read_to_string(&config.log_file).unwrap();
+            assert!(log.contains(" WARN apple failed: config: Apple Intelligence unavailable\n"), "{log}");
+            assert!(log.contains(" REFINE claude=0ms s1=0ms apple="), "{log}");
+            assert!(log.contains("ms refine=failed-fallback-raw error=config mode=default\n"), "{log}");
+            let code = Config { mode: "code".into(), ..config };
+            let report = Session::start(code).finish("we need to deploy it to the cluster today");
+            assert_eq!((report.status.as_str(), report.error.as_str()), ("skipped", ""));
+        }
+
+        /// `FALLBACK_ENGINE=apple`: S1-mini isn't the fallback, even when it's installed.
+        #[test]
+        fn fallback_engine_apple_skips_s1() {
+            let base = config("session-fallback");
+            std::fs::write(&base.s1_model, b"gguf").unwrap();
+            let offline = Config { force_offline: true, ..base };
+            assert!(Session::start(offline.clone()).wants_s1());
+            assert!(!Session::start(Config { fallback_engine: "apple".into(), ..offline.clone() }).wants_s1());
+            let mut session = Session::start(Config { fallback_engine: "apple".into(), ..offline });
+            session.set_s1_starter(|| panic!("S1-mini must not start"));
+            let report = session.finish("we need to deploy it to the cluster today");
+            assert_eq!((report.status.as_str(), report.error.as_str()), ("failed-fallback-raw", "offline"));
         }
 
         #[test]

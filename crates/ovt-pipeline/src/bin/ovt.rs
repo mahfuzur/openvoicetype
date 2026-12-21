@@ -2,14 +2,16 @@
 //! both (`DICTATE=… scripts/test-dictate.sh`, `evals/run.py --bin …`).
 //!
 //!   ovt refine       clean up the transcript on stdin; exit 3 = Whisper's text, 4 = S1-mini replaced the online engine,
-//!                    5 = the meaning guard used Whisper's text; details in $VTT_RESULT_FILE
+//!                    5 = the meaning guard used Whisper's text; details in $VTT_RESULT_FILE. Apple's on-device
+//!                    engines (CLEANUP=apple, SPEECH_ENGINE=apple) are macOS-only: unavailable here, as in the script
+//!                    on Linux and Windows
 //!   ovt command      Command Mode: the instruction on stdin, the plan in $VTT_COMMAND_FILE; exit 3 = nothing to paste
 //!   ovt transcribe <wav>   Whisper's text (empty = no speech): the server on $WHISPER_PORT if it answers, else whisper-cli
 //!   ovt file <wav>   transcribe + refine, with timings (no paste)
 //!   ovt selftest     the same on synthesized speech (the Windows voice, `say` on macOS, espeak-ng + sox on Linux)
 
 use ovt_pipeline::config::{Config, Job};
-use ovt_pipeline::refine::{Report, Session};
+use ovt_pipeline::refine::Session;
 use ovt_pipeline::whisper;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -152,26 +154,13 @@ fn file(wav: &Path) -> u8 {
         "audio={:.3}s whisper={}ms {} total={}ms",
         transcript.seconds,
         transcript.whisper_ms,
-        timings(&report, &config),
+        report.timings(&config),
         started.elapsed().as_millis()
     );
     if !report.guard.is_empty() {
         println!("guard:   dropped {}, used the raw text (rejected: {})", report.guard, report.rejected);
     }
     0
-}
-
-/// `cleanup_timings`.
-fn timings(report: &Report, config: &Config) -> String {
-    let mut line = format!("claude={}ms s1={}ms", report.claude_ms, report.s1_ms);
-    if config.online_engine() == "openai" {
-        line += &format!(" openai={}ms", report.openai_ms);
-    }
-    line += &format!(" refine={}", report.status);
-    if !report.error.is_empty() {
-        line += &format!(" error={}", report.error);
-    }
-    line
 }
 
 /// `selftest`: the script's sentence, synthesized, through the whole pipeline.

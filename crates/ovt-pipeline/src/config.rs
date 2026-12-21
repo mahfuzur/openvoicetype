@@ -21,11 +21,15 @@ pub struct Config {
     /// `REFINE`, `REFINE_MIN_WORDS`.
     pub refine: bool,
     pub refine_min_words: usize,
-    /// `CLEANUP`: claude, s1 or openai.
+    /// `CLEANUP`: claude, s1, openai, or apple (Apple's on-device model: macOS only, so never available here).
     pub cleanup: String,
     /// `COMMAND_ENGINE`: claude or openai.
     pub command_engine: String,
     pub s1_fallback: bool,
+    /// `FALLBACK_ENGINE`: the on-device engine for the fallback: auto, apple or s1.
+    pub fallback_engine: String,
+    /// `SPEECH_ENGINE`: whisper, or apple (Apple's SpeechAnalyzer: macOS only, so Whisper is used here).
+    pub speech_engine: String,
     pub meaning_guard: bool,
 
     pub claude_bin: String,
@@ -87,6 +91,8 @@ impl Default for Config {
             cleanup: "claude".into(),
             command_engine: "claude".into(),
             s1_fallback: true,
+            fallback_engine: "auto".into(),
+            speech_engine: "whisper".into(),
             meaning_guard: true,
             claude_bin: "claude".into(),
             claude_model: "haiku".into(),
@@ -165,6 +171,12 @@ impl Config {
         if let Some(v) = both("S1_FALLBACK") {
             c.s1_fallback = on(v);
         }
+        if let Some(v) = var("FALLBACK_ENGINE") {
+            c.fallback_engine = v;
+        }
+        if let Some(v) = both("SPEECH_ENGINE") {
+            c.speech_engine = v;
+        }
         if let Some(v) = var("MEANING_GUARD") {
             c.meaning_guard = on(v);
         }
@@ -241,7 +253,7 @@ impl Config {
         c
     }
 
-    /// The online engine for this job: `CLEANUP` for a dictation (claude or openai; s1 has none), `COMMAND_ENGINE`
+    /// The online engine for this job: `CLEANUP` for a dictation (claude or openai; s1 and apple have none), `COMMAND_ENGINE`
     /// (anything but openai is claude) for Command Mode. `dictate.sh`'s `ONLINE_ENGINE`.
     pub fn online_engine(&self) -> &str {
         match self.job {
@@ -278,15 +290,19 @@ mod tests {
             ("VOCAB", "Kubernetes"),
             ("VTT_VOCAB", "OpenVoiceType"),
             ("VTT_LOG_TEXT", "on"),
+            ("FALLBACK_ENGINE", "s1"),
+            ("VTT_SPEECH_ENGINE", "apple"),
         ]);
         let c = Config::from_vars(|name| env.get(name).map(|v| v.to_string()));
         assert_eq!((c.mode.as_str(), c.refine, c.cleanup.as_str()), ("chat", false, "openai"));
         assert_eq!((c.claude_timeout, c.force_offline, c.log_text), (20, true, true));
         assert_eq!(c.vocab, "Kubernetes,OpenVoiceType");
         assert_eq!(c.online_engine(), "openai");
+        assert_eq!((c.fallback_engine.as_str(), c.speech_engine.as_str()), ("s1", "apple"));
         let d = Config::from_vars(|name| (name == "VTT_MODE" || name == "WHISPER_STYLE").then(String::new));
         assert_eq!((d.mode.as_str(), d.claude_model.as_str(), d.s1_port), ("default", "haiku", 8178));
         assert_eq!(d.whisper_style, WHISPER_STYLE, "an empty variable is unset");
+        assert_eq!((d.fallback_engine.as_str(), d.speech_engine.as_str()), ("auto", "whisper"));
         assert_eq!(Config { job: Job::Command, ..d }.online_engine(), "claude");
     }
 }
