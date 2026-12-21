@@ -540,8 +540,7 @@ mod tests {
             let fake = dir.join("claude");
             let script =
                 format!("#!/bin/sh\nFAKE_CLAUDE_DUMP='{}' exec '{}' \"$@\"\n", dump.display(), base.claude_bin);
-            std::fs::write(&fake, script).unwrap();
-            std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            crate::claude::tests::write_script(&fake, &script);
             let config = Config {
                 claude_bin: fake.to_string_lossy().into_owned(),
                 context_file: Some(context),

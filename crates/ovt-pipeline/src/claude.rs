@@ -920,6 +920,21 @@ pub(crate) mod tests {
     }
 
     /// tests/fake-claude: its "cleanup" is the transcript in capitals; FAKE_MODE plays the failures.
+    /// Writes an executable script through `sh`, so this process never has it open for writing. With `fs::write`, a
+    /// test on another thread that starts a program at that moment passes the open file on to its child, and running
+    /// the script then fails now and again with "Text file busy".
+    #[cfg(unix)]
+    pub(crate) fn write_script(path: &Path, text: &str) {
+        let mut shell = Command::new("/bin/sh")
+            .args(["-c", r#"cat >"$0" && chmod 755 "$0""#])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        shell.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+        assert!(shell.wait().unwrap().success());
+    }
+
     #[cfg(unix)]
     mod fake {
         use super::*;
@@ -929,16 +944,14 @@ pub(crate) mod tests {
             // The mode reaches the fake through its name: the tests share one environment.
             let fake = dir.join("claude");
             let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-claude");
-            fs::write(
+            write_script(
                 &fake,
-                format!(
+                &format!(
                     "#!/bin/sh\nFAKE_MODE={mode} FAKE_LOG='{}' exec '{}' \"$@\"\n",
                     dir.join("args").display(),
                     script.display()
                 ),
-            )
-            .unwrap();
-            fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+            );
             Config {
                 claude_bin: fake.to_string_lossy().into_owned(),
                 state_dir: dir.join("state"),

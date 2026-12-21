@@ -56,7 +56,12 @@ mod tests {
         assert!(!is_offline(&config, Some(("127.0.0.1", port))));
         assert!(!is_offline(&config, Some(("localhost", port))));
         drop(listener);
-        assert!(is_offline(&config, Some(("127.0.0.1", port))));
+        // A port nobody listens on. Another test may be given the port just freed, so a few are tried.
+        let closed = || {
+            let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            is_offline(&config, Some(("127.0.0.1", port)))
+        };
+        assert!((0..5).any(|_| closed()));
         assert!(is_offline(&Config { force_offline: true, ..Config::default() }, Some(("127.0.0.1", port))));
         assert!(!is_offline(&Config { online_check: false, ..Config::default() }, Some(("127.0.0.1", port))));
         assert!(is_offline(&config, Some(("no-such-host.invalid", 443))));
