@@ -6,7 +6,26 @@ import Foundation
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
 
-    private let defaults = UserDefaults.standard
+    /// Where the settings are kept. The pipeline self-test changes settings, so it gets a store of its own (emptied
+    /// before and after): the real settings are never touched.
+    static let store: UserDefaults = {
+        guard CommandLine.arguments.contains("--pipeline-selftest"),
+              let suite = UserDefaults(suiteName: selfTestSuite) else { return .standard }
+        suite.removePersistentDomain(forName: selfTestSuite)
+        return suite
+    }()
+    static let selfTestSuite = "io.github.mahfuzur.openvoicetype.selftest"
+
+    /// Empties the self-test's store and removes its file (an emptied domain otherwise leaves an empty plist behind).
+    static func removeSelfTestStore() {
+        guard store !== UserDefaults.standard else { return }
+        store.removePersistentDomain(forName: selfTestSuite)
+        store.synchronize()
+        try? FileManager.default.removeItem(at: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(selfTestSuite).plist"))
+    }
+
+    private let defaults = AppSettings.store
 
     @Published var hotKey: HotKey.Combo { didSet { hotKey.save(to: defaults) } }
     /// Hold to talk: hold the hotkey while speaking and release it to finish. Off = press to start and to stop.
@@ -87,7 +106,7 @@ final class AppSettings: ObservableObject {
     var usesOnDeviceCleanup: Bool { usesS1 || usesApple }
 
     private init() {
-        let defaults = UserDefaults.standard // a local, so the helper below doesn't capture self before init ends
+        let defaults = AppSettings.store // a local, so the helper below doesn't capture self before init ends
         func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
         hotKey = HotKey.Combo.load(from: defaults)
         swapHotKey = HotKey.Combo.load(from: defaults, prefix: "swapHotKey", fallback: HotKey.Combo.defaultSwapCombo)

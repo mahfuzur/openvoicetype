@@ -1040,10 +1040,11 @@ wav_seconds() {
 word_count() { printf '%s' "$1" | wc -w | tr -d ' '; }
 
 # Transcribes a WAV with SPEECH_ENGINE (Whisper when Apple's is unavailable or fails). Sets RAW_TEXT, DURATION,
-# SPEECH_USED (whisper or apple) and SPEECH_MS; returns 1 if there is no speech.
+# SPEECH_USED (whisper or apple) and SPEECH_MS; returns 1 if there is no speech, or if Whisper itself failed (no model, a
+# crash: SPEECH_FAILED is then set, and `fail` has logged why).
 transcribe_wav() {
   local wav="$1" t0
-  RAW_TEXT="" DURATION=0 SPEECH_MS=0 SPEECH_USED=whisper
+  RAW_TEXT="" DURATION=0 SPEECH_MS=0 SPEECH_USED=whisper SPEECH_FAILED=""
 
   [[ -s "$wav" ]] || { log "EMPTY no audio file"; return 1; }
   DURATION="$(wav_seconds "$wav")"
@@ -1061,8 +1062,12 @@ transcribe_wav() {
       log "WARN Apple speech unavailable or failed, using Whisper"
     fi
   fi
-  [[ "$SPEECH_USED" == apple ]] || RAW_TEXT="$(transcribe "$wav")"
+  [[ "$SPEECH_USED" == apple ]] || RAW_TEXT="$(transcribe "$wav")" || SPEECH_FAILED=1
   SPEECH_MS=$(($(now_ms) - t0))
+  if [[ -n "$SPEECH_FAILED" ]]; then
+    RAW_TEXT=""
+    return 1
+  fi
   if [[ -z "$RAW_TEXT" ]]; then
     log "EMPTY no speech detected (audio=${DURATION}s)"
     return 1
@@ -1567,7 +1572,12 @@ run_file() {
 # App stage 1: print the raw transcript (empty output = no speech).
 cmd_transcribe() {
   local wav="$1"
-  transcribe_wav "$wav" || return 0
+  if ! transcribe_wav "$wav"; then
+    # No speech is not an error (exit 0, no text). A speech engine that failed is: the app then says "Transcription
+    # failed" instead of "No speech".
+    [[ -z "$SPEECH_FAILED" ]] || exit 1
+    return 0
+  fi
   log "TRANSCRIBE audio=${DURATION}s $SPEECH_USED=${SPEECH_MS}ms"
   [[ "$LOG_TEXT" == on ]] && log "  raw:     $RAW_TEXT"
   printf '%s' "$RAW_TEXT"
@@ -1659,7 +1669,7 @@ cmd_command() {
   claude_prestart
   RAW_TEXT="$(cat)"
   [[ -n "$(trim "$RAW_TEXT")" ]] || return 0
-  RESULT="" REFINE_STATUS=failed ENGINE=none CLAUDE_MS=0 OPENAI_MS=0 S1_MS=0
+  RESULT="" REFINE_STATUS=failed ENGINE=none CLAUDE_MS=0 OPENAI_MS=0 S1_MS=0 APPLE_MS=0
   ENGINE_ERROR="" ENGINE_RESETS="" GUARD_REASON="" REJECTED=""
   try_online
   if [[ "$REFINE_STATUS" == ok ]]; then

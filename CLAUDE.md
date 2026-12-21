@@ -368,12 +368,26 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   config, downloads the compressed model (pinned, SHA-256 checked; skipped if either large-v3-turbo file exists), runs the self-test.
 - `./scripts/dictate.sh selftest`: runs speech synthesized with `say` (Linux: espeak-ng) through Whisper and Claude, with no mic or paste. Run it after any pipeline change.
 - `scripts/test-dictate.sh`: the app contract (`refine` exit codes and result file, pre-started and one-shot Claude, limit,
-  offline, the online check, server pid checks, log rotation) against `scripts/testdata/fake-claude`, in a temporary HOME.
-  No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
+  offline, `command`, the online check, server pid checks, log rotation) against `scripts/testdata/fake-claude`, in a
+  temporary HOME. No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
+- `scripts/test-app.sh`: the built app's pipeline end to end (macOS only). `VoiceToText --pipeline-selftest <report>`
+  (`PipelineSelfTest.swift`) sends recordings through `Dictation.process(recording:)`: the same code as a dictation or
+  a command after the key press, with the bundled `dictate.sh`, minus the microphone, the speech server and pasting.
+  The stand-ins are `fake-ovt-apple` (speech; `FAKE_APPLE_TEXT` is what it hears) and `fake-claude`. Run it after any
+  change to `Dictation.swift` or to the script's contract; rebuild first, since it tests the app in `app/build`.
+  - The scripts get a temporary HOME. The app's settings don't follow HOME, so with this flag `AppSettings.store` is a
+    suite of its own (`io.github.mahfuzur.openvoicetype.selftest`, emptied before and after), and
+    `Dictation.testEnvironment` leaves out the real helpers, Claude CLI and Whisper model.
+  - It refuses to run unless `VTT_CLAUDE_BIN` and `VTT_APPLE_HELPER` point at the stand-ins (it would otherwise send
+    made-up text to the real Claude).
+  - **Gotcha:** the script leaves a transcript under four words alone (`REFINE_MIN_WORDS`), so a test sentence must
+    be longer, or cleanup looks broken.
+  - `dictate.sh transcribe` exits 1 when the speech engines themselves fail (no model, a crash) and 0 with no text for
+    no speech: the app shows "Transcription failed" for the first and "No speech" for the second.
 - `scripts/test-license.sh`: the licence client over real HTTP (macOS only; a skip elsewhere). It compiles `Licensing.swift`
   with `scripts/testdata/license-test/main.swift` and runs it against `scripts/testdata/fake-polar`, which answers 400 to
   anything Polar's endpoints don't take (a token, an extra field). Run it after any `Licensing.swift` change.
-- CI (`ci.yml`, macOS job) also runs `--logic-selftest` and fails on any `FAIL`, except the checks that depend on the
+- CI (`ci.yml`, macOS job) runs `test-app.sh` after the build. It also runs `--logic-selftest` and fails on any `FAIL`, except the checks that depend on the
   runner (keyboard layout, frontmost app, Keychain), which become warnings. The self-test and the overlay snapshots run
   in the foreground under `perl -e 'alarm 120; exec @ARGV'`: the app quits by itself, and macOS has no `timeout`.
 - `cd linux && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`: the Linux crates.

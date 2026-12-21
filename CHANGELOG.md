@@ -21,6 +21,12 @@ today's downloads: this only switches on in a build made with a store (`OVT_POLA
   name to Polar; nothing about dictations is ever sent. Being offline never removes a licence.
 - An install from before the paid release keeps everything.
 
+**Fixes.**
+
+- When the speech engine itself failed (a missing or broken Whisper model), the app said "No speech". It now says
+  "Transcription failed".
+- Command Mode's line in the log had lost its timings.
+
 **Models are saved in the app's own folder.** Downloaded models were saved in shared folders (`~/.local/share/whisper` and
 `~/.local/share/s1-mini`) that other tools use too. They now go in a folder named after the app:
 
