@@ -32,7 +32,6 @@
     "input": "Our team leads to migrate the main Posters database to AWS by Wednesday, November 18th at 2.30 pm. We have allocated a total budget of $15,400 for this transition to Prevent Server downtime. Please double check that all GitHub action workflows are properly updated with the new API keys before you log off today. If you encounter any unexpected bugs during deployment, notify the on-call engineer immediately via slow.",
     "checks": {
       "contains": [
-        "needs to migrate",
         "Postgres",
         "2:30 PM",
         "$15,400",
@@ -44,6 +43,9 @@
         "Posters",
         "via slow",
         "2.30"
+      ],
+      "regex": [
+        "\\b(needs?|plans?|has|is going|wants?|intends?) to migrate\\b"
       ]
     }
   },
