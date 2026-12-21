@@ -154,7 +154,9 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 
 - `build-deps.sh` builds whisper.cpp and llama.cpp at pinned tags: static (`BUILD_SHARED_LIBS=OFF`), Metal shaders embedded
   (`GGML_METAL_EMBED_LIBRARY`, so the Metal compiler from Xcode isn't needed), no OpenSSL/curl, `GGML_CCACHE=OFF` (a broken
-  Homebrew ccache aborts the build), deployment target 13.3 (Accelerate's new BLAS). It fails if a helper links anything
+  Homebrew ccache aborts the build), deployment target 13.3 (Accelerate's new BLAS). llama.cpp is built without its
+  web UI (`LLAMA_USE_PREBUILT_UI=OFF`): the default downloads the newest prebuilt UI at build time, and the pinned tag
+  rejected it once its file names changed (CI's helper cache had expired, so the build ran again and failed). It fails if a helper links anything
   outside `/usr/lib` and `/System`. `build-app.sh` copies them to `Contents/Helpers` and signs them before the app.
 - **Gotcha (downloads):** a downloaded DMG quarantines every file in it. Open Anyway approves the app, not the helpers
   it launches: a quarantined helper hangs in Gatekeeper's check, so transcription would never start. The app can't clear the
