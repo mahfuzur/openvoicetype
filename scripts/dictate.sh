@@ -324,7 +324,9 @@ transcribe() {
     fi
   fi
   out="$(one_line "$out")"
-  if printf '%s' "$out" | tr '[:upper:]' '[:lower:]' | grep -Eq "$HALLUCINATIONS"; then
+  # grep -q reads from a here-string, not a pipe: it stops at the first match, and under pipefail a writer cut off
+  # that way would turn a match into a failure (the same goes for the other `grep -q <<<` calls in this script).
+  if grep -Eq "$HALLUCINATIONS" <<<"$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]')"; then
     out=""
   fi
   printf '%s' "$out"
@@ -525,7 +527,7 @@ claude_command() {
 # Sets PROMPT_ARGS to pass the system prompt: from a private file ($1) when the CLI supports it, so the prompt isn't in
 # the process list, else as an argument.
 claude_prompt_args() {
-  if claude_options | grep -qx -- --system-prompt-file; then
+  if grep -qx -- --system-prompt-file <<<"$(claude_options)"; then
     system_prompt >"$1"
     PROMPT_ARGS=(--system-prompt-file "$1")
   else
@@ -692,8 +694,8 @@ claude_send() {
     kill -0 "$PRESTART_PID" 2>/dev/null || break
     grep -qv '^{' "$out" 2>/dev/null && break                    # a line that isn't JSON: the format changed
     grep -q '"status":"rejected"' "$out" 2>/dev/null && break     # usage limit reached
-    grep '"api_retry"' "$out" 2>/dev/null |
-      grep -Eq '"error":"(rate_limit|billing_error|authentication_failed|oauth_org_not_allowed|account_on_hold)"' && break
+    grep -Eq '"error":"(rate_limit|billing_error|authentication_failed|oauth_org_not_allowed|account_on_hold)"' \
+      <<<"$(grep '"api_retry"' "$out" 2>/dev/null)" && break
     now="$(now_ms)"
     ((now - sent >= CLAUDE_TIMEOUT * 1000)) && { timed_out=1; break; }
     ((now - sent >= 5000)) && [[ ! -s "$out" ]] && { timed_out=1; break; } # no event at all after 5 s: stuck
@@ -808,7 +810,7 @@ srv_running() {
   [[ "$(basename "$command")" == "$(srv_binary "$1")" ]]
 }
 
-srv_healthy() { curl -s --max-time 1 "http://127.0.0.1:$(srv_port "$1")/health" 2>/dev/null | grep -q '"ok"'; }
+srv_healthy() { grep -q '"ok"' <<<"$(curl -s --max-time 1 "http://127.0.0.1:$(srv_port "$1")/health" 2>/dev/null)"; }
 
 # Launches the server detached (fd 3, a pre-started Claude's stdin, is not inherited) and records its pid.
 # The binary and model a server runs. A running server with a different one is restarted: the app changed models,
@@ -1449,7 +1451,7 @@ try_online() {
   fi
   ENGINE_ERROR="${ENGINE_ERROR:-error}"
   if [[ "$ONLINE_ENGINE" == claude && "$ENGINE_ERROR" == auth ]] &&
-    claude_plain auth status --json 2>/dev/null | grep -Eq '"loggedIn": *true'; then
+    grep -Eq '"loggedIn": *true' <<<"$(claude_plain auth status --json 2>/dev/null)"; then
     # The --bare canary: Anthropic plans to make bare mode (no subscription login) the default for -p.
     ENGINE_ERROR=auth-mismatch
     log "WARN claude -p says it isn't signed in, but 'claude auth status' says it is: Claude Code may have changed how" \
