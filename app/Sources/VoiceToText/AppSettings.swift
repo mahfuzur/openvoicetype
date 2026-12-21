@@ -55,6 +55,10 @@ final class AppSettings: ObservableObject {
 
     @Published var autoPaste: Bool { didSet { defaults.set(autoPaste, forKey: "autoPaste") } }
     @Published var richPaste: Bool { didSet { defaults.set(richPaste, forKey: "richPaste") } }
+    /// Add a space in front of a paste that follows a word or a full stop (`SmartSpacing`).
+    @Published var smartSpacing: Bool { didSet { defaults.set(smartSpacing, forKey: "smartSpacing") } }
+    /// In chat apps, a dictation that ends with "send it" is pasted without those words and Return is pressed (`SendIt`).
+    @Published var sendIt: Bool { didSet { defaults.set(sendIt, forKey: "sendIt") } }
     @Published var showOverlay: Bool { didSet { defaults.set(showOverlay, forKey: "showOverlay") } }
     @Published var overlayPosition: OverlayController.Position {
         didSet { defaults.set(overlayPosition.rawValue, forKey: "overlayPosition") }
@@ -133,6 +137,8 @@ final class AppSettings: ObservableObject {
         openaiModel = defaults.string(forKey: "openaiModel") ?? ""
         autoPaste = bool("autoPaste", true)
         richPaste = bool("richPaste", true)
+        smartSpacing = bool("smartSpacing", true)
+        sendIt = bool("sendIt", false)
         showOverlay = bool("showOverlay", true)
         overlayPosition = OverlayController.Position(rawValue: defaults.string(forKey: "overlayPosition") ?? "") ?? .bottom
         playSounds = bool("playSounds", true)

@@ -306,7 +306,8 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
 - **On-screen context (built 2026-12-22, without the Electron part):** opt-in. The window title and the text around the
   cursor, read through Accessibility, as spelling hints. No screenshots.
 - **Snippets (built 2026-12-22):** a spoken trigger inserts saved text, alone (no Claude call) or inside a sentence.
-- **Small additions:** website modes from the browser's window title, smart spacing, and "send it" in chat apps.
+- **Small additions (built 2026-12-22):** website modes from the browser's window title, smart spacing, and "send it" in
+  chat apps.
 - **Apple speech engine (macOS 26):** moved to [M5.6](#m56-apple-on-device-engines) on 2026-10-18, together with Apple's
   on-device language model.
 - **Not planned:** a custom speech recognizer or fine-tuned LLM (these need GPU servers), learning a personal writing style,
@@ -390,7 +391,7 @@ What's left from finished milestones, and what was moved to later (checked again
 | 5 | ≤ 3 s for 15–20 s dictations | M3 | Now 3.5–5.7 s; the time left is Claude generating the text. Ideas in [plans/M3-speed.md](plans/M3-speed.md) §8 |
 | 6 | Model download resume on a real dropped connection | M4.6 | Tested only without a dropped connection |
 | 7 | Apple Developer account for notarized releases | Decision 3 | `release.sh` already notarizes when the credentials are set |
-| 8 | Later: History pane, editing mode prompts, a cleanup timeout setting, Sparkle updates, a Homebrew cask | M4 | Moved out of M4's scope |
+| 8 | Later: a cleanup timeout setting, Sparkle updates, a Homebrew cask | M4 | Moved out of M4's scope. Done since: the History pane (the main window, 2026-12-22) and editing a mode's style (Settings → Modes, 2026-12-22) |
 
 ## Next step
 

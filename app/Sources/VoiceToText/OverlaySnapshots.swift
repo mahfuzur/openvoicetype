@@ -91,7 +91,7 @@ enum SettingsSnapshots {
                 .init(trigger: "meeting link", text: "https://example.com/meet/sherlock"),
                 .init(trigger: "email signature", text: "Best regards,\nSherlock Holmes\n{date}"),
             ]))), CGSize(width: 600, height: 980)),
-            ("settings-5-modes", AnyView(ModesPane()), CGSize(width: 600, height: 500)),
+            ("settings-5-modes", AnyView(ModesPane()), CGSize(width: 600, height: 620)),
             ("settings-6-about", AnyView(AboutPane(actions: actions)), CGSize(width: 600, height: 600)),
             ("setup", AnyView(SetupView(actions: actions, lastResult: lastResult, close: {})), CGSize(width: 620, height: 760)),
         ] + mainWindowViews(actions: actions)

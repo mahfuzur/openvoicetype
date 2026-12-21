@@ -20,6 +20,8 @@ final class DictationHistory: ObservableObject {
         var wasPasted: Bool
         /// Whisper's text is the one in the app now (the guard used it, or the user swapped to it).
         var showingRaw: Bool
+        /// What smart spacing put in front of the paste (" " or ""): a swap pastes the other version with the same.
+        var prefix = ""
 
         /// The version in the app now.
         var shown: String { showingRaw ? raw : cleaned ?? raw }

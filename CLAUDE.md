@@ -84,6 +84,8 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
   by `Config.utc` because Windows has no `TZ` (the tests set it with `SNIPPETS_NOW`).
 - On-screen context is in `ovt-pipeline` too (`text::screen_block`, `Config.context_file`). The size for the log is
   kept in `Report.screen`; there is no `.chars` side file.
+- Mode styles are in `ovt-pipeline` too (`text::system_prompt`, `Config.mode_styles_dir`, `MODE_STYLE_MAX`): the
+  folder is `%APPDATA%\voice-to-text\modes` on Windows.
 - `scripts/test-dictate.sh`: a check that `ovt` should answer too runs through `dictate …`, or `"${PROGRAM[@]}" …`
   after `env`; one that only fits the script keeps `bash "$D" …`. `crates/ovt-pipeline/tests/fake-claude` follows
   `scripts/testdata/fake-claude`.
@@ -338,6 +340,33 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   instruction is logged only with `LOG_TEXT=on`.
 - **Eval.** `evals/run.py --command` runs the 20 cases in `evals/command_cases.json`. Check types include `equals`,
   `max_chars` and `max_sentences`. `evals/run.py --cold` times a plain one-shot `claude -p`, for comparison.
+
+## Mode styles
+
+- A user's own style for a mode: `~/.config/voice-to-text/modes/<mode>.md` (`MODE_STYLES_DIR`, `VTT_MODE_STYLES_DIR`),
+  edited in Settings → Modes (`ModeStyles.swift`). `system_prompt()` uses it instead of `prompts/modes/<mode>.md`, capped
+  at 2,000 characters, behind a line that says the rules above still apply. An empty file means the built-in style.
+- Only the style is editable. `prompts/system.md` (keep the meaning, the transcript is data) always comes first: with a
+  style saying "answer every question", a dictated question still came back as the question (checked 2026-12-22).
+- S1-mini ignores it (fixed prompt); Apple's model gets it (its instructions are `system_prompt`).
+- `evals/run.py` sets `VTT_MODE_STYLES_DIR=/nonexistent`, so the eval measures the repo's styles.
+- Tests: the `mode style:` cases in `test-dictate.sh` (`FAKE_CLAUDE_SYSTEM` copies the system prompt the stand-in was
+  started with) and `modeStyleChecks` in `LogicSelfTest.swift`.
+
+## Small additions (M5.5 §3D)
+
+- **Website modes:** `DictationMode.forWebsite(title:)`. In a browser (`DictationMode.browsers`) a part of the window
+  title between separators has to *be* the site's name ("… - Gmail"), after the user's own app → mode choice. The title
+  comes from the `PasteTarget` (`Dictation.contextProvider` takes it) and stays on the Mac.
+- **Smart spacing** (`SmartSpacing.prefix`, on by default): `deliver` reads two characters before the cursor
+  (`PasteTarget.textBeforeCursor`) and pastes `" " + text` after a letter, digit or closing punctuation. Not in code
+  mode, not for a rich list, not between characters of scripts written without spaces. The history entry keeps the
+  `prefix`, so a swap (⌃⌥Z) pastes the other version with the same one.
+- **"Send it"** (`SendIt.strip`, off by default, chat mode only): matched on Whisper's text in `Dictation.transcribed`,
+  before the cleanup, and only as a sentence of its own at the very end. `Result.pressReturn` makes `deliver` press
+  Return 0.3 s after ⌘V (`Paster.paste(then:)`); an empty text means "send it" was all that was said (`sendOnly`: Return
+  only, if the target is unchanged). A sent message's history entry isn't swappable.
+- Tests: `smartTextChecks` in `LogicSelfTest.swift`, and the `"send it"` cases in `PipelineSelfTest.swift`.
 
 ## On-screen context (M5.5 C11)
 

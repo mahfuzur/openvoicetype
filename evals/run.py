@@ -89,6 +89,7 @@ def case_env(case, args, log_file):
         "DICTIONARY_FILE": "/nonexistent",
         "VTT_PROMPTS_DIR": str(ROOT / "prompts"),
         "VTT_SNIPPETS_FILE": "/nonexistent",
+        "VTT_MODE_STYLES_DIR": "/nonexistent",
     })
     if case.get("screen"):
         # {"title", "before", "after"}: on-screen context, as the app writes it.

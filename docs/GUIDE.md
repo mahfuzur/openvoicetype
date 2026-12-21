@@ -60,8 +60,33 @@ choose the mode for any app yourself in **Settings → Modes**.
 | Email | Mail, Outlook, Spark, Superhuman | Paragraphs; dictated greetings and sign-offs on their own lines |
 | Code | VS Code, Cursor, Xcode, JetBrains, Terminal, iTerm2, Warp, Ghostty | Exact file names, identifiers and commands |
 | Notes | Notes, Notion, Obsidian, Bear, Pages, Word | Lists and short paragraphs |
-| Default | Everything else, including browsers | Balanced |
+| Default | Everything else | Balanced |
 | Raw | Chosen manually | No AI cleanup |
+
+**Your own style for a mode.** In **Settings → Modes → How a mode writes**, pick a mode and describe in plain words
+how it should write: "everything in lower case, no full stop at the end", "British spelling, short paragraphs", "always
+start emails with Hi and the first name". **Use Built-in** brings the original back.
+
+- It changes tone, length and formatting. The cleanup rules stay in front of it: the meaning is kept, and what you
+  dictate is never answered or acted on, whatever the style says.
+- Claude, the API and Apple Intelligence follow it. S1-mini has a fixed prompt and doesn't.
+- Styles are plain files in `~/.config/voice-to-text/modes/` (`chat.md`, `email.md`…, up to 2,000 characters each), and
+  the `dictate` command uses them too.
+
+**In a browser**, the mode comes from the web app in the window's title: Gmail, Outlook, Proton Mail, Fastmail and Yahoo
+Mail are Email; Slack, Discord, WhatsApp, Teams, Messenger, Telegram and Google Chat are Chat; Google Docs, Notion and
+Confluence are Notes. Any other page is Default. The title is only looked at on your Mac. It works in Safari, Chrome,
+Arc, Edge, Brave, Firefox, Vivaldi, Opera, Zen, Orion and DuckDuckGo, and needs the Accessibility permission.
+
+**Smart spacing.** When the cursor follows a word or a full stop, the dictation is pasted with a space in front, so
+"Hello." and "How are you" don't run together. The character before the cursor is read on your Mac and never sent. It's
+skipped in Code mode, for lists, and where an app doesn't say what's before the cursor. Turn it off in
+**Settings → General → Pasting**.
+
+**"Send it"** (off unless you turn it on, in **Settings → General → Pasting**). In a Chat-mode app, end a dictation with
+"send it" as its own sentence: the message is pasted without those words and Return is pressed. Say only "send it" to
+send what's already typed. "I'll have Bob send it" is an ordinary sentence and sends nothing. The message goes out
+without you seeing it first, so leave it off if you like to read before you send.
 
 Lists are pasted as rich text, so apps like Notes, Mail and Slack show real bullets. Code mode always pastes plain text.
 
