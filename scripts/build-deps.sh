@@ -51,9 +51,12 @@ cmake --build "$whisper/build" -j "$JOBS" --target whisper-server whisper-cli >/
 cp "$whisper/build/bin/whisper-server" "$whisper/build/bin/whisper-cli" "$OUT/bin/"
 cp "$whisper/LICENSE" "$OUT/licenses/whisper.cpp.txt"
 
+# No web UI: by default the build downloads the latest prebuilt one from a Hugging Face bucket, which a pinned tag then
+# refuses when its file names have changed (and a build shouldn't depend on a download). The app only uses the API.
 llama="$(fetch llama.cpp https://github.com/ggml-org/llama.cpp.git "$LLAMA_TAG")"
 cmake -S "$llama" -B "$llama/build" "${COMMON[@]}" \
-  -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON >/dev/null
+  -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=ON \
+  -DLLAMA_USE_PREBUILT_UI=OFF >/dev/null
 cmake --build "$llama/build" -j "$JOBS" --target llama-server >/dev/null
 cp "$llama/build/bin/llama-server" "$OUT/bin/"
 cp "$llama/LICENSE" "$OUT/licenses/llama.cpp.txt"

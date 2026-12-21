@@ -7,6 +7,8 @@
 #   BUNDLE_DEPS=off    skips the bundled helpers (the script then uses Homebrew's)
 #   BUNDLE_APPLE=off   skips ovt-apple, Apple's on-device engines (built only with Swift 6.2+ and the macOS 26 SDK)
 #   SIGN_IDENTITY=...  signs with this identity (release.sh); default: the local one from setup-signing.sh
+#   OVT_POLAR_ORG=… OVT_STORE_URL=…  makes a store build (trial and licence); also OVT_PORTAL_URL, OVT_PRICE.
+#                      Without them it's a community build with everything unlocked
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -48,6 +50,18 @@ if [[ -n "${VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION#v}" "$OUT/Contents/Info.plist"
   # A build number that grows with every release: the commit count.
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git -C "$REPO_DIR" rev-list --count HEAD)" "$OUT/Contents/Info.plist"
+fi
+
+# The store, for a release that is sold (docs/plans/M8-paid-release.md). Without OVT_POLAR_ORG and OVT_STORE_URL the
+# app is a community build: nothing is locked and no licence is asked for. None of these is a secret.
+if [[ -n "${OVT_POLAR_ORG:-}" && -n "${OVT_STORE_URL:-}" ]]; then
+  plist_add() { [[ -z "$2" ]] || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$OUT/Contents/Info.plist"; }
+  plist_add OVTPolarOrganization "$OVT_POLAR_ORG"
+  plist_add OVTStoreURL "$OVT_STORE_URL"
+  plist_add OVTPortalURL "${OVT_PORTAL_URL:-}"
+  plist_add OVTPrice "${OVT_PRICE:-}"
+  plist_add OVTLicenseAPI "${OVT_LICENSE_API:-}"
+  echo "Store build: licences from Polar organization $OVT_POLAR_ORG"
 fi
 
 if [[ "$BUNDLE_DEPS" == on ]]; then

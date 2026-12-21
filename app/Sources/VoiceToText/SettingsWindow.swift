@@ -277,6 +277,7 @@ struct CleanupPane: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var models = ModelManager.shared
     @ObservedObject private var apple = AppleEngines.shared
+    @ObservedObject private var license = LicenseManager.shared
     @StoredState private var testResult: (text: String, engine: String, seconds: Double)?
     @StoredState private var testing = false
     private static let sample = "um so i think we should uh move the team meeting to thursday at 3 pm "
@@ -297,6 +298,16 @@ struct CleanupPane: View {
                 }
                 .pickerStyle(.radioGroup)
                 .disabled(!settings.refine)
+                if settings.cleanupNeedsPro {
+                    HStack(alignment: .firstTextBaseline) {
+                        ProBadge()
+                        Text(settings.effectiveCleanupEngine == "none"
+                            ? "Claude and the API need OpenVoiceType Pro. Until then there's no cleanup: download S1-mini below."
+                            : "Claude and the API need OpenVoiceType Pro. Until then, "
+                                + "\(Dictation.engineName(settings.effectiveCleanupEngine, settings: settings)) cleans up on this Mac.")
+                            .font(.caption).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             } footer: {
                 Text("Cleanup removes filler words, fixes punctuation and formats lists. Off pastes Whisper's text as is. "
                     + "If a cleanup drops a number or a \u{201C}not\u{201D}, Whisper's text is pasted instead.")
@@ -313,7 +324,8 @@ struct CleanupPane: View {
                 .pickerStyle(.segmented)
             } footer: {
                 Text("Command Mode (\(settings.commandHotKey.label)) edits the selected text by voice, so it needs a model that "
-                    + "follows instructions: Claude, or a capable API model. The selection and your instruction are sent to it.")
+                    + "follows instructions: Claude, or a capable API model. The selection and your instruction are sent to it."
+                    + (license.isUnlocked(.commandMode) ? "" : " It's part of OpenVoiceType Pro."))
                     .font(.caption).foregroundColor(.secondary)
             }
             Section("Claude") {

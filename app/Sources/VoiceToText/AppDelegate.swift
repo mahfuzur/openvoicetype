@@ -23,9 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let claude = ClaudeCLI.shared
     private let models = ModelManager.shared
     private let updater = Updater.shared
+    private let license = LicenseManager.shared
+    private let stats = UsageStats.shared
     private var subscriptions: Set<AnyCancellable> = []
     private lazy var settingsWindow = SettingsWindowController(actions: actions)
     private lazy var setupWindow = SetupWindowController(actions: actions, lastResult: lastResultModel)
+    private lazy var mainWindow = MainWindowController(actions: actions, history: history)
     private let lastResultModel = LastResult()
     private var updateTimer: Timer?
 
@@ -112,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             runOverlayDemo()
             return
         }
+        NSApp.mainMenu = Self.editMenu()
         // Before the hotkey: a running old "Voice to Text" would own it until it's quit.
         Migration.offerToRemoveOldApp()
         registerHotKey()
@@ -129,13 +133,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updater.checkIfDue()
         updateTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             self?.updater.checkIfDue()
+            self?.license.refresh() // a trial counts down while the app stays open
+            self?.license.revalidateIfDue()
         }
+        license.revalidateIfDue()
+        license.$state.dropFirst().removeDuplicates().sink { [weak self] state in
+            // Pro locking or unlocking changes which cleanup engine runs, so S1-mini may need loading or releasing.
+            DispatchQueue.main.async {
+                self?.updateS1Server()
+                self?.announceTrialEnd(state)
+            }
+        }.store(in: &subscriptions)
+        announceTrialEnd(license.state)
         if settings.setupCompleted && !AppLocation.needsMove {
             requestMicrophoneIfNeeded()
             if !AXIsProcessTrusted() { Permissions.promptAccessibility() }
         } else {
             setupWindow.show()
         }
+    }
+
+    /// The first time the trial is found to be over, the main window says so, once: what still works and how to buy.
+    /// Nothing is ever added to the dictated text, and no dictation is blocked.
+    private func announceTrialEnd(_ state: LicenseState) {
+        guard state == .free, !UserDefaults.standard.bool(forKey: "trialEndShown") else { return }
+        UserDefaults.standard.set(true, forKey: "trialEndShown")
+        AppLog.write("LICENSE trial ended")
+        mainWindow.show(.license)
+    }
+
+    /// An accessory app has no menu bar, but its windows still take ⌘X, ⌘C, ⌘V, ⌘A, ⌘Z and ⌘W from the main menu:
+    /// without one, a licence or API key couldn't be pasted with the keyboard.
+    private static func editMenu() -> NSMenu {
+        let main = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let editItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        let windowItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        windowItem.submenu = window
+        main.addItem(windowItem)
+        return main
     }
 
     /// Applies setting changes made anywhere (menu, Settings, setup).
@@ -390,6 +439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                           guardReason: guarded ? details.guardReason : nil, target: result.target,
                           wasPasted: pasted, showingRaw: guarded || cleaned == nil))
 
+        stats.record(text: text, speechSeconds: result.timing.speechSeconds)
+
         let outcome = pasted ? "pasted" : check == .secure ? "withheld-secure" : "copied"
         AppLog.write("RESULT \(outcome) mode=\(result.context.mode.rawValue) app=\"\(result.context.appName)\" "
             + "chars=\(text.count) rich=\(html != nil) status=\(details.status.isEmpty ? "-" : details.status) "
@@ -526,6 +577,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Starts recording the instruction, and meanwhile reads the selection and decides what the command acts on
     /// (the overlay's chip says it before you've finished speaking).
     private func startCommand() {
+        guard license.isUnlocked(.commandMode) else {
+            AppLog.write("COMMAND locked (needs Pro)")
+            overlay.finish(.message("Command Mode needs OpenVoiceType Pro (menu → Get Pro)", isError: false), after: 2.8)
+            return
+        }
         if settings.commandEngine == "openai" && settings.openaiModel.trimmingCharacters(in: .whitespaces).isEmpty {
             overlay.finish(.message("Set up the API for Command Mode in Settings → Cleanup", isError: false), after: 2.5)
             return
@@ -721,6 +777,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(microphoneMenuItem())
 
         menu.addItem(.separator())
+        license.refresh()
+        switch license.state {
+        case .trial, .free:
+            menu.addItem(item("\(license.state.title) · Get Pro…", #selector(openLicense)))
+        case .community, .earlyAdopter, .licensed:
+            break
+        }
+        menu.addItem(item("Open OpenVoiceType", #selector(openMainWindow), key: "o"))
         menu.addItem(item("Settings…", #selector(openSettingsWindow), key: ","))
         menu.addItem(item("Set Up…", #selector(openSetup)))
         menu.addItem(.separator())
@@ -740,7 +804,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(entry)
         }
         let s1Item = item(installed ? "S1-mini (offline)" : "S1-mini (download in Settings)", #selector(selectS1),
-                          checked: settings.usesS1)
+                          checked: settings.refine && settings.cleanupEngine == "s1")
         s1Item.isEnabled = installed
         menu.addItem(s1Item)
         if AppleEngines.isSupported {
@@ -748,13 +812,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             apple.refresh() // for the next time the menu opens
             let appleItem = item(apple.modelAvailable ? "Apple Intelligence (on this Mac)"
                                  : "Apple Intelligence (\(apple.modelProblem ?? "unavailable"))",
-                                 #selector(selectApple), checked: settings.usesApple)
+                                 #selector(selectApple), checked: settings.refine && settings.cleanupEngine == "apple")
             appleItem.isEnabled = apple.modelAvailable
             menu.addItem(appleItem)
         }
         let apiModel = settings.openaiModel.trimmingCharacters(in: .whitespaces)
         let apiItem = item(apiModel.isEmpty ? "API (set up in Settings)" : "API: \(apiModel)", #selector(selectAPI),
-                           checked: settings.usesAPI)
+                           checked: settings.refine && settings.cleanupEngine == "openai")
         apiItem.isEnabled = !apiModel.isEmpty
         menu.addItem(apiItem)
         menu.addItem(.separator())
@@ -764,7 +828,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let current = !settings.refine ? "Off" : settings.cleanupEngine == "s1" ? "S1-mini"
             : settings.cleanupEngine == "apple" ? "Apple Intelligence"
             : settings.cleanupEngine == "openai" ? "API" : "Claude \(settings.claudeModel.capitalized)"
-        return submenu("Clean Up With: \(current)", menu)
+        return submenu("Clean Up With: \(current)" + (settings.cleanupNeedsPro ? " (needs Pro)" : ""), menu)
     }
 
     /// Recent Dictations: the last 10 (in memory only), each with Copy Cleaned Text and Copy Whisper's Text.
@@ -874,6 +938,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func cancelDictation() { dictation.cancel() }
     @objc private func openSettingsWindow() { settingsWindow.show() }
+    @objc private func openMainWindow() { mainWindow.show() }
+    @objc private func openLicense() { mainWindow.show(.license) }
     @objc private func openCleanupSettings() { settingsWindow.show(.cleanup) }
     @objc private func openSetup() { setupWindow.show() }
     @objc private func openUpdate() { updater.openReleasePage() }

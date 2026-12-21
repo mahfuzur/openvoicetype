@@ -154,7 +154,9 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 
 - `build-deps.sh` builds whisper.cpp and llama.cpp at pinned tags: static (`BUILD_SHARED_LIBS=OFF`), Metal shaders embedded
   (`GGML_METAL_EMBED_LIBRARY`, so the Metal compiler from Xcode isn't needed), no OpenSSL/curl, `GGML_CCACHE=OFF` (a broken
-  Homebrew ccache aborts the build), deployment target 13.3 (Accelerate's new BLAS). It fails if a helper links anything
+  Homebrew ccache aborts the build), deployment target 13.3 (Accelerate's new BLAS). llama.cpp is built without its
+  web UI (`LLAMA_USE_PREBUILT_UI=OFF`): the default downloads the newest prebuilt UI at build time, and the pinned tag
+  rejected it once its file names changed (CI's helper cache had expired, so the build ran again and failed). It fails if a helper links anything
   outside `/usr/lib` and `/System`. `build-app.sh` copies them to `Contents/Helpers` and signs them before the app.
 - **Gotcha (downloads):** a downloaded DMG quarantines every file in it. Open Anyway approves the app, not the helpers
   it launches: a quarantined helper hangs in Gatekeeper's check, so transcription would never start. The app can't clear the
@@ -337,6 +339,29 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Gotcha:** installing the Command Line Tools over an old copy (no package receipt) left stale `PackageDescription`
   interfaces and every manifest failed to link. Remove `/Library/Developer/CommandLineTools` before reinstalling.
 
+## Paid release (M8, see docs/plans/M8-paid-release.md)
+
+- **A community build is the default.** Without `OVT_POLAR_ORG` and `OVT_STORE_URL` at build time (`build-app.sh` writes them
+  to Info.plist as `OVTPolarOrganization`, `OVTStoreURL`, also `OVTPortalURL`, `OVTPrice`, `OVTLicenseAPI`),
+  `LicenseConfig.bundled` is nil: nothing is locked, the Pro pane is hidden, and no licence code talks to anything.
+- **`LicenseManager`** (`Licensing.swift`): community, early supporter (an install from before the first store build),
+  trial (14 days, counted from `firstSeen` in the Keychain), free, licensed. `isUnlocked(.aiCleanup | .commandMode)`.
+  - Locked cleanup doesn't fail: `AppSettings.effectiveCleanupEngine` gives Apple's model, else S1-mini, else "none", and the
+    chosen engine is kept. `usesS1`/`usesAPI`/`usesApple` follow the effective engine; menu checkmarks follow the choice.
+  - `PolarAPI` posts to `/v1/customer-portal/license-keys/{activate,validate,deactivate}` with no token. Only a 404 from
+    `validate` removes a licence; offline or a server error never does.
+  - Never add text to a dictation and never block one because of the licence.
+- **Developer modes** (any `--flag`) use `MemoryLicenseStore` and no stats file, so snapshots and self-tests can't start
+  the trial or touch the real key. Reset a real one with `security delete-generic-password -s "OpenVoiceType licence"`
+  (once per stored item).
+- **`MainWindow.swift`:** Home, History, Dictionary, Modes, Pro. `UsageStats` keeps per-day numbers only (`stats.json`, 0600).
+  `--settings-snapshots` renders `main-*.png` with sample data for each licence state; add
+  `-NSRequiresAquaSystemAppearance YES` for the light appearance.
+- **Gotcha:** an offscreen snapshot draws a translucent colour with nothing behind it as opaque (a 10% separator came out
+  white). Put such shapes over an opaque background.
+- **Gotcha:** an accessory app has no Edit menu, so ⌘V did nothing in its text fields. `AppDelegate.editMenu()` installs
+  a main menu that is never shown, for the key equivalents.
+
 ## Commands
 
 - `./scripts/install.sh [--with-s1-mini] [--full-model]`: for the `dictate` CLI only. Links `~/.local/bin/dictate`, creates the
@@ -345,6 +370,12 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - `scripts/test-dictate.sh`: the app contract (`refine` exit codes and result file, pre-started and one-shot Claude, limit,
   offline, the online check, server pid checks, log rotation) against `scripts/testdata/fake-claude`, in a temporary HOME.
   No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
+- `scripts/test-license.sh`: the licence client over real HTTP (macOS only; a skip elsewhere). It compiles `Licensing.swift`
+  with `scripts/testdata/license-test/main.swift` and runs it against `scripts/testdata/fake-polar`, which answers 400 to
+  anything Polar's endpoints don't take (a token, an extra field). Run it after any `Licensing.swift` change.
+- CI (`ci.yml`, macOS job) also runs `--logic-selftest` and fails on any `FAIL`, except the checks that depend on the
+  runner (keyboard layout, frontmost app, Keychain), which become warnings. The self-test and the overlay snapshots run
+  in the foreground under `perl -e 'alarm 120; exec @ARGV'`: the app quits by itself, and macOS has no `timeout`.
 - `cd linux && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`: the Linux crates.
 - `./scripts/dictate.sh file <wav>`: processes an existing recording and prints the raw text, cleaned text and timings.
 - `./scripts/build-app.sh [--install]`: builds `app/` with SwiftPM into `app/build/VoiceToText.app`,

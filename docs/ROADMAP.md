@@ -54,6 +54,7 @@ post-processing, rich paste, and the eval harness (`evals/`). Eval: 30% → **10
 | M5.6 | Apple on-device engines | 6–8 days | ◐ Planned (2026-10-18) ([plan](plans/M5.6-apple-on-device.md)) | On macOS 26+, Apple's SpeechAnalyzer as a speech engine and Apple's on-device language model as a cleanup engine and offline fallback: the whole pipeline on the Mac with nothing to download |
 | M6 | More providers | 3–4 days | Not started | Turns it into a platform: pick Codex, Gemini, Ollama or an API as well as Claude and S1-mini |
 | M7 | Linux app | 35–50 days | ◐ P0 started (2026-09-30) ([plan](plans/M7-linux.md)) | Requested in [#14](https://github.com/mahfuzur/openvoicetype/issues/14): a native Rust + GTK4 app with full parity, sharing `dictate.sh`, the prompts and the evals |
+| M8 | A paid release ("buy once") | 6–8 days | ◐ App side built (2026-12-22), on the branch `paid-release`; the store, notarization and the website are next ([plan](plans/M8-paid-release.md)) | A way to pay for the work: a 14-day trial and a one-time licence for the ready-made app. The source stays MIT and a build from source stays unlocked |
 
 M3 matters most for adoption: people don't keep using a slow dictation tool.
 
@@ -337,6 +338,19 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
 - **Packages:** .deb and .rpm, released together with the DMG. No Flatpak or AppImage: they can't run the host `claude` CLI
   or install the extension.
 - **Full parity before the first release:** one release, with internal checkpoints (P0–P7).
+
+## M8: A paid release
+
+> **Detailed plan and task tracking:** [plans/M8-paid-release.md](plans/M8-paid-release.md).
+
+- **What's sold:** the signed, ready-made app, once, with every update. The source stays MIT; a build from source has
+  everything unlocked.
+- **Trial and free tier:** 14 days with everything, then Claude/API cleanup and Command Mode need the licence. Dictation,
+  on-device cleanup, the dictionary, modes and history stay free, and nothing is ever added to dictated text.
+- **In the app:** a main window (Home with usage numbers, History, Dictionary, Modes, Pro), licence keys through Polar,
+  kept in the Keychain. Installs from before the paid release keep everything.
+- **Still to do, by the maintainer:** the Polar organization and product, the Apple Developer account (this reverses
+  decision 3 below), the price, and the website's pricing section.
 
 ## Decisions
 
