@@ -801,6 +801,14 @@ struct ModesPane: View {
         styleText.trimmingCharacters(in: .whitespacesAndNewlines) != styles.current(styleMode)
     }
 
+    /// The line under the editor. Built in steps: see `screenContextFooter`.
+    private var styleStatus: String {
+        if let styleNote { return styleNote }
+        var text: String = styleIsCustom ? "Your own style" : "The built-in style"
+        if styleText.count > ModeStyles.maxCharacters { text += " · over \(ModeStyles.maxCharacters) characters" }
+        return text
+    }
+
     private var styleSection: some View {
         Section {
             Picker("Style for", selection: $styleMode) {
@@ -813,9 +821,7 @@ struct ModesPane: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
                 .accessibilityLabel("How \(styleMode.title) mode writes")
             HStack {
-                Text(styleNote ?? (styleIsCustom ? "Your own style" : "The built-in style")
-                    + (styleText.count > ModeStyles.maxCharacters ? " · over \(ModeStyles.maxCharacters) characters" : ""))
-                    .font(.caption).foregroundColor(.secondary)
+                Text(styleStatus).font(.caption).foregroundColor(.secondary)
                 Spacer()
                 Button("Use Built-in") {
                     styles.reset(styleMode)
