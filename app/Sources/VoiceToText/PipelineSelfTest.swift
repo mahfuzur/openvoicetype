@@ -92,6 +92,7 @@ enum PipelineSelfTest {
         settings.speechEngine = "apple"
         settings.logText = false
         settings.screenContext = false
+        settings.sendIt = false
         test.settings(settings)
         var environment = test.environment
         let snippets = directory.appendingPathComponent("selftest-snippets.json")
@@ -175,7 +176,8 @@ enum PipelineSelfTest {
         switch outcome {
         case .text(let result)?:
             "text [\(result.text)] engine=\(result.details.engine) error=\(result.details.error) "
-                + "failed=\(result.cleanupFailed) fallback=\(result.offlineFallback) prestarted=\(result.timing.prestarted)"
+                + "failed=\(result.cleanupFailed) fallback=\(result.offlineFallback) prestarted=\(result.timing.prestarted) "
+                + "return=\(result.pressReturn)"
         case .command(let result)?:
             "command [\(result.text)] engine=\(result.details.engine) error=\(result.details.error) failed=\(result.failed)"
         case .noSpeech?: "no speech"
@@ -301,6 +303,31 @@ enum PipelineSelfTest {
              settings: { $0.screenContext = true }) { run, check in
             check("the command ran", command(run)?.failed == false, describe(run.outcome))
             check("a command gets no screen context", !run.sent.isEmpty && !run.sent.contains("<screen"), "")
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "\"send it\" in a chat app", mode: .chat,
+             environment: ["FAKE_APPLE_TEXT": "See you at the station tomorrow morning. Send it."],
+             settings: { $0.sendIt = true }) { run, check in
+            let result = text(run)
+            // Chat style: a one-line message has no full stop at the end.
+            check("the message without those words", result?.text == "SEE YOU AT THE STATION TOMORROW MORNING"
+                && result?.raw == "See you at the station tomorrow morning.", describe(run.outcome))
+            check("Return is asked for", result?.pressReturn == true, describe(run.outcome))
+            check("Claude never saw \"send it\"", !run.sent.isEmpty && !run.sent.lowercased().contains("send it"), "")
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "\"send it\" alone", mode: .chat, environment: ["FAKE_APPLE_TEXT": "Send it."],
+             settings: { $0.sendIt = true }) { run, check in
+            let result = text(run)
+            check("only Return, no text", result?.text == "" && result?.pressReturn == true, describe(run.outcome))
+            check("Claude isn't asked", run.sent.isEmpty, "")
+            common(run, states: withoutCleanup, check)
+        },
+        Case(name: "\"send it\" with the setting off, or outside chat", mode: .chat,
+             environment: ["FAKE_APPLE_TEXT": "See you at the station tomorrow morning. Send it."]) { run, check in
+            let result = text(run)
+            check("the words stay, and Return isn't pressed", result?.text.contains("SEND IT") == true
+                && result?.pressReturn == false, describe(run.outcome))
             common(run, states: withCleanup, check)
         },
         Case(name: "recording too short", seconds: 0.2) { run, check in

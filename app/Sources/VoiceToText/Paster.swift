@@ -10,8 +10,10 @@ enum Paster {
     /// event source, and uses the key that types "v" in the current layout (Dvorak, AZERTY). Our clipboard item is
     /// marked transient, so clipboard managers skip it, and hands its data over through a provider: the restore runs just
     /// after the target reads it, not on a fixed timer that slow apps (Electron, Google Docs) could miss.
+    ///
+    /// `then` runs once ⌘V has been sent and the target has had a moment to take the text (for "send it": Return).
     @discardableResult
-    static func paste(_ text: String, html: String? = nil, autoPaste: Bool) -> Bool {
+    static func paste(_ text: String, html: String? = nil, autoPaste: Bool, then: (() -> Void)? = nil) -> Bool {
         let pasteboard = NSPasteboard.general
         guard autoPaste, AXIsProcessTrusted() else {
             copy(text, html: html)
@@ -54,8 +56,18 @@ enum Paster {
                 DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: finish)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: finish)
+            if let then { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: then) }
         }
         return true
+    }
+
+    /// Presses Return in the app in front ("send it" in a chat app), once the modifiers are up.
+    static func pressReturn() {
+        whenModifiersReleased {
+            let source = CGEventSource(stateID: .privateState)
+            CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Return), keyDown: true)?.post(tap: .cghidEventTap)
+            CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Return), keyDown: false)?.post(tap: .cghidEventTap)
+        }
     }
 
     /// Runs a pending clipboard restore now (Command Mode is about to read the clipboard): the user's clipboard comes back

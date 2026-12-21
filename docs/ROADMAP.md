@@ -305,7 +305,8 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
 - **On-screen context (built 2026-12-22, without the Electron part):** opt-in. The window title and the text around the
   cursor, read through Accessibility, as spelling hints. No screenshots.
 - **Snippets (built 2026-12-22):** a spoken trigger inserts saved text, alone (no Claude call) or inside a sentence.
-- **Small additions:** website modes from the browser's window title, smart spacing, and "send it" in chat apps.
+- **Small additions (built 2026-12-22):** website modes from the browser's window title, smart spacing, and "send it" in
+  chat apps.
 - **Apple speech engine (macOS 26):** moved to [M5.6](#m56-apple-on-device-engines) on 2026-10-18, together with Apple's
   on-device language model.
 - **Not planned:** a custom speech recognizer or fine-tuned LLM (these need GPU servers), learning a personal writing style,

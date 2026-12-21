@@ -114,6 +114,15 @@ struct GeneralPane: View {
             Section("Pasting") {
                 Toggle("Paste automatically", isOn: $settings.autoPaste)
                 Toggle("Paste lists as rich text (bullets in Mail, Notes, Slack…)", isOn: $settings.richPaste)
+                Toggle("Add a space when the text follows a word", isOn: $settings.smartSpacing)
+                    .disabled(!settings.autoPaste)
+                Toggle("In chat apps, end with \u{201C}send it\u{201D} to press Return", isOn: $settings.sendIt)
+                    .disabled(!settings.autoPaste)
+                if settings.sendIt {
+                    Text("Say \u{201C}send it\u{201D} as its own sentence at the end, or on its own to send what's already typed. "
+                        + "The message is sent without you seeing it first.")
+                        .font(.caption).foregroundColor(.secondary)
+                }
             }
             Section("Feedback") {
                 Toggle("Show the overlay while recording", isOn: $settings.showOverlay)
