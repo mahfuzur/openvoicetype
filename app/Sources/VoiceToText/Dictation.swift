@@ -118,7 +118,11 @@ final class Dictation {
     private let recorder = Recorder()
     private var maxDurationTimer: Timer?
     private let maxDuration: TimeInterval = 300
-    private static let workDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("voice-to-text")
+    /// The pipeline self-test: variables for the script that win over the settings (a fake Claude's mode, a missing
+    /// Whisper model). While it's set, the real helpers, Claude CLI and Whisper model are left out, so a test can't
+    /// reach them.
+    var testEnvironment: [String: String]?
+    static let workDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("voice-to-text")
     private let recordingURL = Dictation.workDirectory.appendingPathComponent("app-recording.wav")
     private let micTestURL = Dictation.workDirectory.appendingPathComponent("mic-test.wav")
     private var micTestPeak: Float = 0
@@ -160,12 +164,7 @@ final class Dictation {
         guard !target.isSecure else {
             return finish(.refused("Not in password fields"))
         }
-        self.job = job
-        commandPlan = nil
-        commandRefusal = nil
-        startTarget = target
-        startContext = contextProvider?() ?? DictationContext.current(override: nil)
-        state = .starting
+        begin(job, target: target, context: contextProvider?() ?? DictationContext.current(override: nil))
         prestart()
         recorder.start(to: recordingURL, deviceUID: settings.inputDeviceUID, onReady: { [weak self] in
             guard let self, self.state == .starting else { return }
@@ -188,6 +187,27 @@ final class Dictation {
                 break
             }
         })
+    }
+
+    /// A dictation or command begins: where its text goes and in which mode are fixed here.
+    private func begin(_ job: Job, target: PasteTarget, context: DictationContext) {
+        self.job = job
+        commandPlan = nil
+        commandRefusal = nil
+        startTarget = target
+        startContext = context
+        state = .starting
+    }
+
+    /// The pipeline self-test's way in (`--pipeline-selftest`): a recording that already exists goes through everything
+    /// a dictation or a command does after the key press, except the microphone and loading the speech server.
+    func process(recording wav: URL, job: Job = .dictation, context: DictationContext, target: PasteTarget,
+                 plan: CommandPlan? = nil) {
+        guard state == .idle else { return }
+        begin(job, target: target, context: context)
+        commandPlan = plan
+        prestart(speech: false)
+        recorded(wav, speechSeconds: 0)
     }
 
     /// Records for `duration` seconds without transcribing and reports the peak input level (0...1).
@@ -219,11 +239,15 @@ final class Dictation {
             finish(.failed("Recording failed"))
             return
         }
+        recorded(wav, speechSeconds: recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
+    }
 
+    /// The recording is finished: transcribes it, then cleans the text up (or runs the command).
+    private func recorded(_ wav: URL, speechSeconds: Double) {
         let context = startContext ?? DictationContext.current(override: nil)
         let target = startTarget ?? PasteTarget.capture()
         var timing = Timing(stoppedAt: Date())
-        timing.speechSeconds = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        timing.speechSeconds = speechSeconds
         state = .transcribing
         recorder.onPCM = nil
         if let stream = speechStream {
@@ -467,11 +491,13 @@ final class Dictation {
 
     /// Starts the slow parts while you speak: loads whisper-server (or starts Apple's engine, fed the recording live), and
     /// launches `refine` (or `command`), which starts Claude and then waits for the transcript. It uses the context fixed
-    /// when recording started.
-    private func prestart() {
+    /// when recording started. `speech` false leaves the speech engine alone (the self-test has its recording already).
+    private func prestart(speech: Bool = true) {
         dropPrestart()
-        if settings.speechEngine == "apple", AppleEngines.shared.speechReady,
-           let stream = launch(["transcribe-stream"]) {
+        if !speech {
+            // Nothing to load.
+        } else if settings.speechEngine == "apple", AppleEngines.shared.speechReady,
+                  let stream = launch(["transcribe-stream"]) {
             speechStream = stream
             recorder.onPCM = { [weak stream] data in stream?.append(data) }
         } else {
@@ -521,6 +547,7 @@ final class Dictation {
         env["VTT_OPENAI_MODEL"] = settings.openaiModel.trimmingCharacters(in: .whitespaces)
         env["VTT_COMMAND_ENGINE"] = settings.commandEngine
         env["VTT_SPEECH_ENGINE"] = settings.speechEngine
+        if let testEnvironment { return env.merging(testEnvironment) { _, new in new } }
         if let helpers = BundledHelpers.directory { env["VTT_BIN_DIR"] = helpers.path }
         if let model = ModelCatalog.whisperModel(named: settings.whisperModel), model.isInstalled {
             env["VTT_WHISPER_MODEL"] = model.path.path

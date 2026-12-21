@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A stand-in for the ovt-apple helper (Apple's on-device engines), for scripts/test-dictate.sh. Its "cleanup" is the
-# transcript followed by " (apple)"; its transcripts are fixed sentences.
+# transcript followed by " (apple)"; its transcripts are fixed sentences (FAKE_APPLE_TEXT replaces the one for a file).
 #   FAKE_APPLE_SPEECH=installed (default) | supported (model not downloaded) | none
 #   FAKE_APPLE_LLM=available (default) | <unavailable reason>
 #   FAKE_APPLE_FAIL=speech | refusal | unavailable
@@ -29,7 +29,7 @@ case "$1" in
       [[ -n "$stats" ]] && perl -e 'printf "%.2f 42\n", $ARGV[0] / 32000' "$bytes" >"$stats"
       echo "Hello from the stream."
     else
-      echo "Hello from Apple."
+      echo "${FAKE_APPLE_TEXT:-Hello from Apple.}"
     fi
     ;;
   cleanup)

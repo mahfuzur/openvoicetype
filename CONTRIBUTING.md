@@ -66,6 +66,10 @@ in GitHub Actions (`.github/workflows/release.yml`) and publishes it. Signing is
    target, Keychain, result file, swap), then try a dictation in two apps, and switch apps while it's being prepared.
    **If you changed the licence code** (`Licensing.swift`): run the same self-test (licence states, usage counts) and
    `scripts/test-license.sh` (the client over HTTP, against a local stand-in for the licence service). CI runs both.
+   **If you changed the pipeline in the app** (`Dictation.swift`, or what `dictate.sh` prints, exits with or writes
+   to the result file): rebuild, then run `scripts/test-app.sh`. It sends recordings through the built app with
+   stand-ins for the speech engine and Claude, so it needs no microphone, model or login, and leaves your settings
+   alone. CI runs it too.
 7. **If your change alters something a diagram shows** (a pipeline stage, a fallback, a state, what leaves the Mac):
    update its JSON in `docs/diagrams/` and run `./scripts/render-diagrams.sh` (see
    [docs/diagrams/README.md](docs/diagrams/README.md#changing-a-diagram)).

@@ -82,6 +82,17 @@ check "result file: error" "$(json error "$rf")" limit
 resets="$(json resets "$rf")"
 check "reset time formatted" "$([[ "$resets" =~ ^[A-Z][a-z]{2}\ [0-9]{1,2},\ [0-9]{1,2}:[0-9]{2}\ [AP]M$ ]] && echo ok || echo "$resets")" ok
 
+# Command Mode: the text comes from VTT_COMMAND_FILE and the instruction from stdin (the stand-in answers
+# "ORIGINAL [INSTRUCTION]" in capitals); a limit leaves nothing to paste (exit 3).
+cf="$STATE/command-test.json"
+printf '{"target":"selection","original":"hello world"}' >"$cf"
+out="$(printf 'make it louder' | VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
+check "command" "$? $out" "0 HELLO WORLD [MAKE IT LOUDER]"
+check "command: result engine" "$(json engine "$rf")" claude
+out="$(printf 'make it louder' | FAKE_MODE=limit VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
+check "command at the limit" "$? [$out] $(json error "$rf")" "3 [] limit"
+rm -f "$cf"
+
 # Offline: Claude is skipped.
 out="$(printf 'please send the report by friday' | VTT_OFFLINE=on VTT_S1_FALLBACK=off VTT_RESULT_FILE="$rf" bash "$D" refine)"
 check "offline" "$? $(json error "$rf")" "3 offline"
@@ -125,9 +136,13 @@ if [[ "$(uname -s)" == Darwin ]]; then
   apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_FAIL=speech bash "$D" transcribe "$wav" >/dev/null 2>&1
   grep -q 'WARN Apple speech unavailable or failed, using Whisper' "$LOGS/dictate.log" && r=yes || r=no
   check "apple transcribe falls back to Whisper" "$r" yes
+  # Whisper failing too (here: no model) is an error for the app, not "no speech" (exit 0 with no text).
+  out="$(apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_FAIL=speech VTT_WHISPER_MODEL=/nonexistent/model.bin \
+    bash "$D" transcribe "$wav" 2>/dev/null)"
+  check "both speech engines failed" "$? [$out]" "1 []"
   rm -f "$STATE/apple-status"
   apple env VTT_SPEECH_ENGINE=apple FAKE_APPLE_SPEECH=supported bash "$D" transcribe "$wav" >/dev/null 2>&1
-  check "apple transcribe: model not downloaded" "$(grep -c 'WARN Apple speech unavailable or failed' "$LOGS/dictate.log")" 2
+  check "apple transcribe: model not downloaded" "$(grep -c 'WARN Apple speech unavailable or failed' "$LOGS/dictate.log")" 3
   out="$(head -c 64000 /dev/zero | apple bash "$D" transcribe-stream)"
   check "apple stream" "$? $out" "0 Hello from the stream."
   grep -q 'TRANSCRIBE audio=2.00s apple=42ms stream=on' "$LOGS/dictate.log" && r=yes || r=no
