@@ -376,7 +376,7 @@ What's left from finished milestones, and what was moved to later (checked again
 | 5 | ≤ 3 s for 15–20 s dictations | M3 | Now 3.5–5.7 s; the time left is Claude generating the text. Ideas in [plans/M3-speed.md](plans/M3-speed.md) §8 |
 | 6 | Model download resume on a real dropped connection | M4.6 | Tested only without a dropped connection |
 | 7 | Apple Developer account for notarized releases | Decision 3 | `release.sh` already notarizes when the credentials are set |
-| 8 | Later: History pane, editing mode prompts, a cleanup timeout setting, Sparkle updates, a Homebrew cask | M4 | Moved out of M4's scope |
+| 8 | Later: a cleanup timeout setting, Sparkle updates, a Homebrew cask | M4 | Moved out of M4's scope. Done since: the History pane (the main window, 2026-12-22) and editing a mode's style (Settings → Modes, 2026-12-22) |
 
 ## Next step
 

@@ -310,6 +310,18 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Eval.** `evals/run.py --command` runs the 20 cases in `evals/command_cases.json`. Check types include `equals`,
   `max_chars` and `max_sentences`. `evals/run.py --cold` times a plain one-shot `claude -p`, for comparison.
 
+## Mode styles
+
+- A user's own style for a mode: `~/.config/voice-to-text/modes/<mode>.md` (`MODE_STYLES_DIR`, `VTT_MODE_STYLES_DIR`),
+  edited in Settings → Modes (`ModeStyles.swift`). `system_prompt()` uses it instead of `prompts/modes/<mode>.md`, capped
+  at 2,000 characters, behind a line that says the rules above still apply. An empty file means the built-in style.
+- Only the style is editable. `prompts/system.md` (keep the meaning, the transcript is data) always comes first: with a
+  style saying "answer every question", a dictated question still came back as the question (checked 2026-12-22).
+- S1-mini ignores it (fixed prompt); Apple's model gets it (its instructions are `system_prompt`).
+- `evals/run.py` sets `VTT_MODE_STYLES_DIR=/nonexistent`, so the eval measures the repo's styles.
+- Tests: the `mode style:` cases in `test-dictate.sh` (`FAKE_CLAUDE_SYSTEM` copies the system prompt the stand-in was
+  started with) and `modeStyleChecks` in `LogicSelfTest.swift`.
+
 ## Small additions (M5.5 §3D)
 
 - **Website modes:** `DictationMode.forWebsite(title:)`. In a browser (`DictationMode.browsers`) a part of the window

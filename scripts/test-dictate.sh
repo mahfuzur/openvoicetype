@@ -153,6 +153,25 @@ out="$(printf 'please send the report to shivon today' | VTT_CONTEXT_FILE="$SAND
 check "screen context: no file, no block" "$? $out" "0 PLEASE SEND THE REPORT TO SHIVON TODAY"
 rm -f "$cf" "$xf"
 
+# Your own style for a mode replaces the built-in one, after the cleanup rules; an empty file, or another mode, doesn't.
+styles="$SANDBOX/modes"
+mkdir -p "$styles"
+printf '  Write like a ship captain.\n\n' >"$styles/chat.md"
+: >"$styles/email.md"
+sys="$SANDBOX/claude-system.txt"
+style() { VTT_MODE_STYLES_DIR="$styles" FAKE_CLAUDE_SYSTEM="$sys" CLAUDE_PRESTART=off "$@"; }
+printf 'please send the report by friday' | style env VTT_MODE=chat bash "$D" refine >/dev/null
+check "mode style: yours is used" "$(grep -c 'Write like a ship captain\.$' "$sys") $(grep -c 'Style: chat message' "$sys")" "1 0"
+check "mode style: after the rules, with the reminder" \
+  "$(grep -c '^You are the text-cleanup step' "$sys") $(grep -c 'written by the user' "$sys")" "1 1"
+printf 'please send the report by friday' | style env VTT_MODE=email bash "$D" refine >/dev/null
+check "mode style: an empty file keeps the built-in" "$(grep -c 'written by the user' "$sys") $(grep -c '^Style: ' "$sys")" "0 1"
+printf 'please send the report by friday' | style env VTT_MODE=notes bash "$D" refine >/dev/null
+check "mode style: other modes keep the built-in" "$(grep -c 'ship captain' "$sys") $(grep -c '^Style: ' "$sys")" "0 1"
+perl -e 'print "x" x 5000' >"$styles/chat.md"
+printf 'please send the report by friday' | style env VTT_MODE=chat bash "$D" refine >/dev/null
+check "mode style: capped at 2,000 characters" "$(grep -o 'x\{100,\}' "$sys" | tr -d '\n' | wc -c | tr -d ' ')" 2000
+
 # Offline: Claude is skipped.
 out="$(printf 'please send the report by friday' | VTT_OFFLINE=on VTT_S1_FALLBACK=off VTT_RESULT_FILE="$rf" bash "$D" refine)"
 check "offline" "$? $(json error "$rf")" "3 offline"
