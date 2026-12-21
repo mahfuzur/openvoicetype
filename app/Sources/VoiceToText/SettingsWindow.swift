@@ -316,6 +316,7 @@ struct CleanupPane: View {
             if settings.cleanupEngine == "openai" || settings.commandEngine == "openai" {
                 APIEndpointSection()
             }
+            screenContextSection
             Section {
                 Picker("Command Mode uses", selection: $settings.commandEngine) {
                     Text("Claude").tag("claude")
@@ -335,7 +336,9 @@ struct CleanupPane: View {
                     Text("Sonnet (smarter, slower)").tag("sonnet")
                 }
                 HStack {
-                    Text("Only the transcript text is sent to Claude, never your audio. Your plan's usage limits apply.")
+                    Text((settings.usesScreenContext
+                        ? "The transcript text and the on-screen context above are sent to Claude, never your audio."
+                        : "Only the transcript text is sent to Claude, never your audio.") + " Your plan's usage limits apply.")
                         .font(.caption).foregroundColor(.secondary)
                     Spacer()
                     Button("Claude's terms") { NSWorkspace.shared.open(Updater.termsPage) }
@@ -394,6 +397,59 @@ struct CleanupPane: View {
 }
 
 /// The OpenAI-compatible endpoint: a service or your own base URL, the model, and the key (kept in the Keychain, per host).
+extension CleanupPane {
+    /// The engine on-screen context would go to, or nil with an on-device engine (which never gets it).
+    private var screenContextEngine: String? {
+        switch settings.effectiveCleanupEngine {
+        case "claude": "Claude"
+        case "openai": "your API endpoint"
+        default: nil
+        }
+    }
+
+    var screenContextSection: some View {
+        Section {
+            Toggle("Use what's on screen as a spelling hint", isOn: $settings.screenContext)
+                .disabled(!settings.refine || screenContextEngine == nil)
+            if settings.screenContext {
+                ForEach(settings.screenContextExcluded.sorted { $0.value.lowercased() < $1.value.lowercased() }, id: \.key) { app in
+                    HStack {
+                        Text("Never in \(app.value)")
+                        Spacer()
+                        Button {
+                            settings.screenContextExcluded[app.key] = nil
+                        } label: {
+                            Image(systemName: "minus.circle")
+                        }
+                        .buttonStyle(.borderless).help("Remove")
+                    }
+                }
+                Button("Never Read an App…", action: excludeApp)
+            }
+        } header: {
+            Text("On-screen context")
+        } footer: {
+            Text("Off unless you turn it on. When on, each dictation also sends the window's title and the text around the "
+                + "cursor (up to 1,500 characters before it and 500 after) to \(screenContextEngine ?? "Claude or your API endpoint"), "
+                + "so a name is spelled the way it's written on screen. It's read through Accessibility: no screenshots, "
+                + "nothing from the clipboard. Password fields, password managers and terminals are never read"
+                + (screenContextEngine == nil ? ", and S1-mini and Apple Intelligence never get it: choose Claude or the API to use it."
+                    : ". Command Mode doesn't use it."))
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+
+    private func excludeApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Never Read"
+        guard panel.runModal() == .OK, let url = panel.url, let bundleID = Bundle(url: url)?.bundleIdentifier else { return }
+        settings.screenContextExcluded[bundleID] = FileManager.default.displayName(atPath: url.path)
+            .replacingOccurrences(of: ".app", with: "")
+    }
+}
+
 struct APIEndpointSection: View {
     @ObservedObject private var settings = AppSettings.shared
     @StoredState private var key = ""

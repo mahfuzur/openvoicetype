@@ -55,6 +55,9 @@ SpeechAnalyzer for speech and Apple Intelligence for cleanup.
 - **App-aware modes:** casual for chat, paragraphs for email, exact identifiers for code, lists for notes.
 - **Snippets:** say "my address" or "email signature" and your saved text is typed, on its own or inside a sentence.
   The cleanup model never sees the saved text.
+- **On-screen context** (off unless you turn it on): the cleanup sees the window's title and the text around your
+  cursor, so "Siobhan" is spelled the way it's written on screen. No screenshots; password fields, password managers
+  and terminals are never read.
 - **Dictionary** for names and terms, a **floating indicator** (listening, transcribing, polishing, pasted), a microphone
   picker, and clear messages when something goes wrong ("Claude limit reached · resets 3:45 PM").
 - **Nothing lost:** if cleanup fails, Apple Intelligence (macOS 26+) or S1-mini cleans up on your Mac instead, and failing
@@ -150,6 +153,8 @@ default.
     sends the selected text and your instruction, only when you press its key;
   - an API endpoint you configure (a local Ollama or LM Studio keeps it on your Mac);
   - or nowhere, with S1-mini, Apple Intelligence or cleanup off.
+- **On-screen context** is off unless you turn it on. Then the window's title and up to 2,000 characters around the
+  cursor go to Claude or your API endpoint with each dictation ([what is read, and what never is](docs/GUIDE.md#on-screen-context)).
 - **No servers, telemetry or analytics.** The app never reads or stores your Claude login, keeps API keys in your Keychain,
   and ignores an exported `ANTHROPIC_API_KEY`, so nothing quietly bills the API.
 - **Logs** keep timings and outcomes, not your words (unless you turn that on for debugging). They're private to you and
@@ -162,7 +167,7 @@ default.
 ## Contributing
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) for the setup and the eval workflow, and the
-[roadmap](docs/ROADMAP.md) for what's next (on-screen context, more providers). New to the code?
+[roadmap](docs/ROADMAP.md) for what's next (more providers). New to the code?
 [docs/diagrams](docs/diagrams/) shows how a dictation travels through the app, with every box linked to its source.
 
 ## Acknowledgements

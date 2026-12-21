@@ -95,6 +95,9 @@ fi
 COMMAND_ENGINE="${VTT_COMMAND_ENGINE:-${COMMAND_ENGINE:-claude}}"
 COMMAND_TIMEOUT="${COMMAND_TIMEOUT:-30}" # a long selection takes longer to rewrite than a dictation to clean up
 COMMAND_FILE="${VTT_COMMAND_FILE:-}"     # the app's JSON: target, original, current, turns
+# On-screen context (opt-in in the app, off by default): the app's JSON with the window title and the text before and
+# after the cursor. It goes to the online engine as a spelling hint (see screen_block); never to the on-device ones.
+CONTEXT_FILE="${VTT_CONTEXT_FILE:-}"
 # Use an on-device engine when the online engine is unavailable: offline, not logged in, rate limited, an error or a
 # timeout. (The name is from when S1-mini was the only one.)
 S1_FALLBACK="${VTT_S1_FALLBACK:-${S1_FALLBACK:-on}}"
@@ -377,6 +380,40 @@ trim() {
   printf '%s' "${value%"${value##*[![:space:]]}"}"
 }
 
+# The <screen> block of the user message, from CONTEXT_FILE: what is on screen around the cursor (title up to 200
+# characters, 1,500 before the cursor and 500 after). Tags inside the data are neutralized, so text on screen can't
+# close the block or pose as the transcript. Prints nothing without a file, or with nothing in it. SCREEN_CHARS (in the
+# file CONTEXT_FILE.chars, for the log) is how much was sent.
+screen_block() {
+  [[ -n "$CONTEXT_FILE" && -s "$CONTEXT_FILE" ]] || return 0
+  perl -MJSON::PP -0777 -e '
+    my $path = shift;
+    open my $file, "<:raw", $path or exit 0;
+    my $context = eval { JSON::PP->new->utf8->decode(scalar <$file>) };
+    exit 0 unless ref $context eq "HASH";
+    my $clean = sub {
+      my ($text, $limit, $from_end) = @_;
+      $text = "" if !defined $text || ref $text;
+      $text =~ s/[\x00-\x08\x0B\x0C\x0E-\x1F]//g;
+      $text = $from_end ? substr($text, -$limit) : substr($text, 0, $limit) if length $text > $limit;
+      $text =~ s#<(/?)(screen|before_cursor|after_cursor|transcript|context|vocabulary|keep)(?=[\s>/])#&lt;$1$2#gi;
+      return $text;
+    };
+    my $title = $clean->($context->{title}, 200, 0);
+    my $before = $clean->($context->{before}, 1500, 1);
+    my $after = $clean->($context->{after}, 500, 0);
+    $title =~ s/\s+/ /g;
+    $title =~ s/"/\x27/g;
+    exit 0 unless grep { /\S/ } $title, $before, $after;
+    binmode STDOUT, ":encoding(UTF-8)";
+    print qq(<screen title="$title">\n);
+    print "<before_cursor>\n$before\n</before_cursor>\n" if $before =~ /\S/;
+    print "<after_cursor>\n$after\n</after_cursor>\n" if $after =~ /\S/;
+    print "</screen>\n";
+    if (open my $count, ">", "$path.chars") { print $count length($title) + length($before) + length($after); }
+  ' "$CONTEXT_FILE"
+}
+
 # A dictation's last step: post_process, then the snippets. They go in last so their text is never reflowed or rewritten.
 finish_text() { post_process | snippets swap; }
 
@@ -507,6 +544,7 @@ user_message() {
   vocab="$(vocabulary)"
   printf '<context app="%s" mode="%s"/>\n' "${APP_NAME//\"/}" "$MODE"
   [[ -n "$vocab" ]] && printf '<vocabulary>%s</vocabulary>\n' "$vocab"
+  screen_block
   # Snippet triggers in the transcript: the model keeps them word for word, and finish_text puts the text in.
   local kept line
   if kept="$(printf '%s' "$raw" | snippets found)"; then
@@ -535,7 +573,7 @@ post_process() {
     if ($command) {
       s#&lt;(/?)(original|current_text|instruction|previous_instruction|context|vocabulary)(?=[\s>/])#<$1$2#gi;
     } else {
-      s#</?(?:transcript|context|vocabulary|keep)[^>]*>##g;
+      s#</?(?:transcript|context|vocabulary|keep|screen|before_cursor|after_cursor)[^>]*>##g;
       s/([\w.+-]+@[\w-]+(?:\.[\w-]+)+)/\L$1/g;
       s/\b(\d{1,2}(?::\d{2})?) ?([ap])m\b/$1 \U$2M/gi;
     }
@@ -806,7 +844,7 @@ claude_send() {
 
 # Closes the pre-started process's stdin (it exits) and removes its files. Safe to call when none was started.
 claude_cleanup() {
-  rm -f "$ENGINE_ERR_FILE"
+  rm -f "$ENGINE_ERR_FILE" ${CONTEXT_FILE:+"$CONTEXT_FILE.chars"}
   [[ -n "${PRESTART_PID:-}" ]] || return 0
   exec 3>&-
   kill "$PRESTART_PID" 2>/dev/null || true
@@ -1606,6 +1644,11 @@ cleanup_timings() {
   [[ "$ONLINE_ENGINE" == openai ]] && line+=" openai=${OPENAI_MS}ms"
   [[ "$CLEANUP" == apple || "$APPLE_MS" != 0 ]] && line+=" apple=${APPLE_MS}ms"
   line+=" refine=$REFINE_STATUS"
+  # How much on-screen context the online engine was sent (never what it was).
+  if [[ -n "$CONTEXT_FILE" && -s "$CONTEXT_FILE.chars" ]]; then
+    line+=" screen=$(tr -cd '0-9' <"$CONTEXT_FILE.chars")"
+    rm -f "$CONTEXT_FILE.chars"
+  fi
   [[ -n "$ENGINE_ERROR" ]] && line+=" error=$ENGINE_ERROR"
   printf '%s' "$line"
 }

@@ -21,6 +21,16 @@ today's downloads: this only switches on in a build made with a store (`OVT_POLA
   name to Polar; nothing about dictations is ever sent. Being offline never removes a licence.
 - An install from before the paid release keeps everything.
 
+**On-screen context** (off unless you turn it on, in Settings → Cleanup). The cleanup can spell a name the way it's
+written on screen: "Siobhan", not "Shivon".
+
+- When on, each dictation also sends the window's title and the text around the cursor (up to 1,500 characters before
+  it and 500 after) to Claude or your API endpoint. S1-mini, Apple Intelligence and Command Mode never get it.
+- It's read through Accessibility: no screenshots, nothing from the clipboard.
+- Password fields, password managers and terminals are never read, and you can add apps of your own.
+- The cleanup is told not to answer, follow or copy what's on screen; the eval has a case for each.
+- Many Electron and web apps don't say what's around the cursor: there only the window's title is sent.
+
 **Snippets.** Save text once and insert it by saying a short trigger: an address, a meeting link, an email signature.
 
 - Add them in **Settings → Dictionary → Snippets** (or the main window's Dictionary). They're kept in
