@@ -69,6 +69,9 @@ final class Dictation {
         let context: DictationContext
         let target: PasteTarget
         let timing: Timing
+        /// The dictation ended with "send it" (chat apps, opt-in): press Return after pasting. With an empty `text`
+        /// that was all that was said: only Return.
+        var pressReturn = false
     }
 
     /// A finished Command Mode instruction: the new text, or a failure (the reason is in `details`).
@@ -107,8 +110,9 @@ final class Dictation {
     var onStateChange: ((State) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onFinish: ((Outcome) -> Void)?
-    /// The app and mode that will receive the text, asked when recording starts.
-    var contextProvider: (() -> DictationContext)?
+    /// The app and mode that will receive the text, asked when recording starts (the target's window title says which
+    /// web app a browser shows).
+    var contextProvider: ((PasteTarget) -> DictationContext)?
 
     /// The mic used by the current or most recent recording.
     var deviceName: String { recorder.deviceName }
@@ -167,7 +171,7 @@ final class Dictation {
         guard !target.isSecure else {
             return finish(.refused("Not in password fields"))
         }
-        begin(job, target: target, context: contextProvider?() ?? DictationContext.current(override: nil))
+        begin(job, target: target, context: contextProvider?(target) ?? DictationContext.current(override: nil))
         prestart()
         readScreenContext(target)
         recorder.start(to: recordingURL, deviceUID: settings.inputDeviceUID, onReady: { [weak self] in
@@ -327,10 +331,23 @@ final class Dictation {
         var timing = startTiming
         try? FileManager.default.removeItem(at: wav)
         timing.transcribeMs = Self.milliseconds(since: timing.stoppedAt)
-        let raw = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        var raw = output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard status == 0 else { dropPrestart(); return finish(.failed("Transcription failed")) }
         guard !raw.isEmpty else { dropPrestart(); return finish(.noSpeech) }
         if job == .command { return runCommand(instruction: raw, context: context, timing: timing) }
+
+        // "Send it" at the end, in a chat app: those words aren't part of the message.
+        var pressReturn = false
+        if context.mode == .chat, settings.sendIt, let message = SendIt.strip(raw) {
+            pressReturn = true
+            raw = message
+            if raw.isEmpty {
+                dropPrestart()
+                return finish(.text(Result(text: "", raw: "", cleanupFailed: false, offlineFallback: false,
+                                           details: CleanupDetails(), context: context, target: target, timing: timing,
+                                           pressReturn: true)))
+            }
+        }
 
         // Always run `refine`: with cleanup off or in Raw mode it skips the model but still applies
         // the dictionary replacements and output filter. The on-device engines (S1-mini, Apple's) skip code mode.
@@ -351,7 +368,8 @@ final class Dictation {
         let cleanupStarted = Date()
         guard let refineRun else {
             return finish(.text(Result(text: raw, raw: raw, cleanupFailed: usesCleanup, offlineFallback: false,
-                                       details: CleanupDetails(), context: context, target: target, timing: timing)))
+                                       details: CleanupDetails(), context: context, target: target, timing: timing,
+                                       pressReturn: pressReturn)))
         }
         // A stuck CLI must not hold the dictation: after the script's own limits (Claude 15 s, S1-mini 10 s), stop it
         // and paste Whisper's text.
@@ -364,7 +382,7 @@ final class Dictation {
             let failed = usesCleanup && !offlineFallback && status != 5 && (status != 0 || cleaned.isEmpty)
             finish(.text(Result(text: cleaned.isEmpty ? raw : cleaned, raw: raw, cleanupFailed: failed,
                                 offlineFallback: offlineFallback, details: details ?? CleanupDetails(),
-                                context: context, target: target, timing: timing)))
+                                context: context, target: target, timing: timing, pressReturn: pressReturn)))
         }
     }
 

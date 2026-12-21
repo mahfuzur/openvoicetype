@@ -31,6 +31,15 @@ written on screen: "Siobhan", not "Shivon".
 - The cleanup is told not to answer, follow or copy what's on screen; the eval has a case for each.
 - Many Electron and web apps don't say what's around the cursor: there only the window's title is sent.
 
+**Smaller additions.**
+
+- **The mode follows the web app in a browser:** Gmail and Outlook are Email, Slack, Discord, WhatsApp and Teams are
+  Chat, Google Docs and Confluence are Notes. It's read from the window's title, on your Mac.
+- **Smart spacing:** a dictation pasted right after a word or a full stop gets a space in front. On by default, off in
+  Settings → General → Pasting; not in Code mode.
+- **"Send it"** (off unless you turn it on): in a chat app, end with "send it" as its own sentence and the message is
+  pasted without those words, then Return is pressed.
+
 **Snippets.** Save text once and insert it by saying a short trigger: an address, a meeting link, an email signature.
 
 - Add them in **Settings → Dictionary → Snippets** (or the main window's Dictionary). They're kept in

@@ -59,8 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dictation.onStateChange = { [weak self] state in self?.stateChanged(state) }
         dictation.onLevel = { [weak self] level in self?.overlay.push(level: level) }
         dictation.onFinish = { [weak self] outcome in self?.finished(outcome) }
-        dictation.contextProvider = { [weak self] in
-            DictationContext.current(override: self?.settings.modeOverride, custom: self?.settings.appModes ?? [:])
+        dictation.contextProvider = { [weak self] target in
+            DictationContext.current(override: self?.settings.modeOverride, custom: self?.settings.appModes ?? [:],
+                                     windowTitle: target.windowTitle)
         }
         overlay.isEnabled = settings.showOverlay
         overlay.position = settings.overlayPosition
@@ -410,12 +411,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func deliver(_ result: Dictation.Result) {
         let text = result.text
         let details = result.details
+        if text.isEmpty, result.pressReturn { return sendOnly(result) }
         lastResult = text
         let html = richHTML(for: text, mode: result.context.mode)
         let check: PasteTarget.Check = settings.autoPaste ? result.target.check() : .same
         let problem = Dictation.problemDescription(details)
         let guarded = details.status == "guard-raw"
         var pasted = false
+        var prefix = ""
+        var sent = false
         let label: String
         switch check {
         case .secure:
@@ -424,12 +428,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Paster.copy(text, html: html)
             label = "Copied: you switched to \(whereTo). Press ⌘V"
         case .same:
-            pasted = Paster.paste(text, html: html, autoPaste: settings.autoPaste)
+            // A space in front when the cursor follows a word or a full stop. Not for a list (it starts its own lines),
+            // and not in code, where a space can change what the line means.
+            if settings.smartSpacing, settings.autoPaste, html == nil, result.context.mode != .code {
+                prefix = SmartSpacing.prefix(before: PasteTarget.textBeforeCursor(count: 2), text: text)
+            }
+            pasted = Paster.paste(prefix + text, html: html, autoPaste: settings.autoPaste,
+                                  then: result.pressReturn ? { Paster.pressReturn() } : nil)
+            sent = pasted && result.pressReturn
             let modeSuffix = result.context.mode == .default ? "" : " · \(result.context.mode.title)"
             if !settings.autoPaste {
                 label = "Copied" + modeSuffix
             } else if !pasted {
                 label = "Copied. Press ⌘V (allow Accessibility to auto-paste)"
+            } else if sent {
+                label = "Sent"
             } else if guarded {
                 label = "Pasted Whisper's text: the cleanup dropped \(details.guardReason)"
             } else if result.offlineFallback {
@@ -445,11 +458,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         history.add(.init(date: Date(), appName: result.context.appName, mode: result.context.mode,
                           raw: details.raw.isEmpty ? result.raw : details.raw, cleaned: cleaned,
                           guardReason: guarded ? details.guardReason : nil, target: result.target,
-                          wasPasted: pasted, showingRaw: guarded || cleaned == nil))
+                          // A message that was sent can't be taken back with ⌘Z: a swap then only copies.
+                          wasPasted: pasted && !sent, showingRaw: guarded || cleaned == nil, prefix: prefix))
 
         stats.record(text: text, speechSeconds: result.timing.speechSeconds)
 
-        let outcome = pasted ? "pasted" : check == .secure ? "withheld-secure" : "copied"
+        let outcome = sent ? "sent" : pasted ? "pasted" : check == .secure ? "withheld-secure" : "copied"
         AppLog.write("RESULT \(outcome) mode=\(result.context.mode.rawValue) app=\"\(result.context.appName)\" "
             + "chars=\(text.count) rich=\(html != nil) status=\(details.status.isEmpty ? "-" : details.status) "
             + "engine=\(details.engine.isEmpty ? "-" : details.engine)"
@@ -467,6 +481,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let notice = check != .same || guarded || problem != nil
         overlay.finish(check == .same && pasted && !notice ? .success(label) : .message(label, isError: false),
                        after: pasted && !notice ? 0.9 : 3.0)
+    }
+
+    /// "Send it" with nothing else said: Return for what is already typed in the chat app, if it still has focus.
+    private func sendOnly(_ result: Dictation.Result) {
+        let check: PasteTarget.Check = result.target.check()
+        guard check == .same, settings.autoPaste, AXIsProcessTrusted() else {
+            AppLog.write("RESULT send-skipped app=\"\(result.context.appName)\" target=\(checkLabel(check))")
+            overlay.finish(.message(check == .same ? "Not sent: allow Accessibility to press Return"
+                : "Not sent: you switched away", isError: false), after: 2.5)
+            return
+        }
+        Paster.pressReturn()
+        history.invalidateLast()
+        AppLog.write("RESULT sent-only app=\"\(result.context.appName)\"")
+        overlay.finish(.success("Sent"), after: 0.9)
     }
 
     private func checkLabel(_ check: PasteTarget.Check) -> String {
@@ -515,7 +544,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Paster.whenModifiersReleased {
             Paster.sendShortcut("z", fallback: CGKeyCode(kVK_ANSI_Z))
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                Paster.paste(alternative, html: html, autoPaste: true)
+                Paster.paste((html == nil ? last.prefix : "") + alternative, html: html, autoPaste: true)
             }
         }
         history.swappedLast(pasted: true)

@@ -102,6 +102,7 @@ enum LogicSelfTest {
         licenseChecks { name, passed, detail in check(name, passed, detail) }
         snippetChecks { name, passed, detail in check(name, passed, detail) }
         screenContextChecks { name, passed, detail in check(name, passed, detail) }
+        smartTextChecks { name, passed, detail in check(name, passed, detail) }
         return lines
     }
 
@@ -121,6 +122,42 @@ enum LogicSelfTest {
         func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
             completion(deactivation)
         }
+    }
+
+    /// The small additions: the mode for a web app, the space in front of a paste, and "send it".
+    private static func smartTextChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        let chrome = "com.google.Chrome"
+        let titles: [(String, DictationMode)] = [
+            ("Inbox (3) - me@example.com - Gmail - Google Chrome", .email), ("Mail - Jane Doe - Outlook", .email),
+            ("Inbox | me@proton.me | Proton Mail", .email), ("general (Channel) - Acme - Slack", .chat),
+            ("(2) Discord | #general | Acme", .chat), ("\u{2022} Discord | @jane", .chat), ("(3) WhatsApp", .chat),
+            ("Chat | Jane Doe | Microsoft Teams", .chat), ("Q3 plan - Google Docs", .notes),
+            ("Roadmap - Engineering - Confluence", .notes),
+            ("How we use Slack at Acme - Blog", .default), ("Slack-like tools compared", .default), ("GitHub", .default),
+        ]
+        let wrong = titles.filter { DictationMode.forApp(bundleID: chrome, windowTitle: $0.0) != $0.1 }.map(\.0)
+        check("mode from a website's title", wrong.isEmpty, wrong.joined(separator: "; "))
+        check("website modes: only in browsers, and after the user's own choice",
+              DictationMode.forApp(bundleID: "com.apple.TextEdit", windowTitle: "Notes - Gmail") == .notes
+              && DictationMode.forApp(bundleID: chrome, custom: [chrome: .code], windowTitle: "x - Gmail") == .code
+              && DictationMode.forApp(bundleID: chrome, windowTitle: nil) == .default)
+
+        let spacing: [(String?, String, String)] = [
+            ("Hello.", "How are you", " "), ("word", "next", " "), ("done,", "and", " "), ("(see)", "above", " "),
+            ("costs 5", "$20", " "), ("Hello. ", "How", ""), ("line\n", "Next", ""), ("(", "note", ""), ("\u{201C}", "Quote", ""),
+            ("say \"", "hi", ""), ("word", ", then", ""), ("word", ".", ""), (nil, "Text", ""), ("", "Text", ""), ("word", "", ""),
+            ("user@", "example", ""), ("path/", "file", ""), ("\u{65E5}\u{672C}", "\u{8A9E}", ""), ("abc", "\u{65E5}", ""),
+        ]
+        let bad = spacing.filter { SmartSpacing.prefix(before: $0.0, text: $0.1) != $0.2 }.map { "[\($0.0 ?? "nil")]+[\($0.1)]" }
+        check("smart spacing", bad.isEmpty, bad.joined(separator: " "))
+
+        check("send it: a sentence of its own at the end", SendIt.strip("See you at 5. Send it.") == "See you at 5."
+            && SendIt.strip("Are you coming? send it") == "Are you coming?" && SendIt.strip("Send it.") == ""
+            && SendIt.strip(" send it! ") == "" && SendIt.strip("Line one.\nLine two. Send it") == "Line one.\nLine two.")
+        check("send it: not inside a sentence", SendIt.strip("I'll have Bob send it.") == nil
+            && SendIt.strip("See you at 5, send it") == nil && SendIt.strip("Send it now.") == nil
+            && SendIt.strip("Please resend it.") == nil && SendIt.strip("See you at 5.") == nil)
     }
 
     /// On-screen context: what is cut from around the cursor, which apps are never read, and what the script is given.

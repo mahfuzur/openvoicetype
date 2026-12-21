@@ -310,6 +310,21 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Eval.** `evals/run.py --command` runs the 20 cases in `evals/command_cases.json`. Check types include `equals`,
   `max_chars` and `max_sentences`. `evals/run.py --cold` times a plain one-shot `claude -p`, for comparison.
 
+## Small additions (M5.5 §3D)
+
+- **Website modes:** `DictationMode.forWebsite(title:)`. In a browser (`DictationMode.browsers`) a part of the window
+  title between separators has to *be* the site's name ("… - Gmail"), after the user's own app → mode choice. The title
+  comes from the `PasteTarget` (`Dictation.contextProvider` takes it) and stays on the Mac.
+- **Smart spacing** (`SmartSpacing.prefix`, on by default): `deliver` reads two characters before the cursor
+  (`PasteTarget.textBeforeCursor`) and pastes `" " + text` after a letter, digit or closing punctuation. Not in code
+  mode, not for a rich list, not between characters of scripts written without spaces. The history entry keeps the
+  `prefix`, so a swap (⌃⌥Z) pastes the other version with the same one.
+- **"Send it"** (`SendIt.strip`, off by default, chat mode only): matched on Whisper's text in `Dictation.transcribed`,
+  before the cleanup, and only as a sentence of its own at the very end. `Result.pressReturn` makes `deliver` press
+  Return 0.3 s after ⌘V (`Paster.paste(then:)`); an empty text means "send it" was all that was said (`sendOnly`: Return
+  only, if the target is unchanged). A sent message's history entry isn't swappable.
+- Tests: `smartTextChecks` in `LogicSelfTest.swift`, and the `"send it"` cases in `PipelineSelfTest.swift`.
+
 ## On-screen context (M5.5 C11)
 
 - **Opt-in, off by default** (`AppSettings.screenContext`). `usesScreenContext` is true only when cleanup is on and the

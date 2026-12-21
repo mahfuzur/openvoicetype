@@ -16,17 +16,53 @@ enum DictationMode: String, CaseIterable {
     }
 
     /// Picks a mode from the app that will receive the text: the user's own choice (Settings → Modes) first,
-    /// then the built-in list. Browsers stay `default`: we can't tell which web app is open.
-    static func forApp(bundleID: String?, custom: [String: DictationMode] = [:]) -> DictationMode {
+    /// then, in a browser, the web app named in the window's title (`forWebsite`), then the built-in list.
+    static func forApp(bundleID: String?, custom: [String: DictationMode] = [:], windowTitle: String? = nil) -> DictationMode {
         guard let bundleID else { return .default }
         if let mode = custom[bundleID] { return mode }
         let id = bundleID.lowercased()
+        if browsers.contains(id), let mode = forWebsite(title: windowTitle) { return mode }
         if chatApps.contains(id) { return .chat }
         if emailApps.contains(id) { return .email }
         if codeApps.contains(id) || id.hasPrefix("com.jetbrains.") { return .code }
         if notesApps.contains(id) { return .notes }
         return .default
     }
+
+    /// The mode for a web app, from the browser window's title: "Inbox (3) - me@example.com - Gmail" is email. A part of
+    /// the title between separators has to be the site's name, so a page that merely mentions Slack doesn't count. The
+    /// title never leaves the Mac for this.
+    static func forWebsite(title: String?) -> DictationMode? {
+        guard let title else { return nil }
+        let parts = title.lowercased()
+            .replacingOccurrences(of: #"\s+[-|\x{2013}\x{2014}\x{B7}\x{2022}]\s+"#, with: "\n", options: .regularExpression)
+            .components(separatedBy: "\n")
+            .map { part in
+                // Unread counts and activity dots: "(3) WhatsApp", "• Discord".
+                part.replacingOccurrences(of: #"\(\d+\+?\)"#, with: "", options: .regularExpression)
+                    .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{2022}*\u{25CF}")))
+            }
+        for part in parts {
+            if emailSites.contains(part) { return .email }
+            if chatSites.contains(part) { return .chat }
+            if notesSites.contains(part) { return .notes }
+        }
+        return nil
+    }
+
+    private static let emailSites: Set<String> = ["gmail", "outlook", "proton mail", "fastmail", "yahoo mail"]
+    private static let chatSites: Set<String> = [
+        "slack", "discord", "whatsapp", "whatsapp web", "microsoft teams", "messenger", "telegram", "telegram web",
+        "google chat",
+    ]
+    private static let notesSites: Set<String> = ["google docs", "notion", "confluence"]
+
+    static let browsers: Set<String> = [
+        "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "com.google.chrome.canary",
+        "org.chromium.chromium", "company.thebrowser.browser", "company.thebrowser.dia", "com.microsoft.edgemac",
+        "com.brave.browser", "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "com.vivaldi.vivaldi",
+        "com.operasoftware.opera", "app.zen-browser.zen", "com.kagi.kagimacos", "com.duckduckgo.macos.browser",
+    ]
 
     private static let chatApps: Set<String> = [
         "com.tinyspeck.slackmacgap", "com.microsoft.teams", "com.microsoft.teams2", "com.hnc.discord",
@@ -55,10 +91,12 @@ struct DictationContext {
     let bundleID: String?
 
     /// `override` nil means "Auto": choose from the frontmost app, using the user's app → mode choices.
-    static func current(override: DictationMode?, custom: [String: DictationMode] = [:]) -> DictationContext {
+    /// `windowTitle` is the focused window's title, which says which web app is open in a browser.
+    static func current(override: DictationMode?, custom: [String: DictationMode] = [:],
+                        windowTitle: String? = nil) -> DictationContext {
         let app = NSWorkspace.shared.frontmostApplication
         let bundleID = app?.bundleIdentifier
-        let mode = override ?? DictationMode.forApp(bundleID: bundleID, custom: custom)
+        let mode = override ?? DictationMode.forApp(bundleID: bundleID, custom: custom, windowTitle: windowTitle)
         return DictationContext(mode: mode, appName: app?.localizedName ?? "", bundleID: bundleID)
     }
 }
