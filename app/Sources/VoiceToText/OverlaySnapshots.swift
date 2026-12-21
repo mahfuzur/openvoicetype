@@ -86,6 +86,11 @@ enum SettingsSnapshots {
             ("settings-3b-cleanup-api", AnyView(Form { APIEndpointSection() }.formStyle(.grouped)),
              CGSize(width: 600, height: 340)),
             ("settings-4-dictionary", AnyView(DictionaryPane()), CGSize(width: 600, height: 540)),
+            ("settings-4b-snippets", AnyView(DictionaryPane(snippets: SnippetsFile(url: nil, samples: [
+                .init(trigger: "my address", text: "221B Baker Street\nLondon NW1 6XE"),
+                .init(trigger: "meeting link", text: "https://example.com/meet/sherlock"),
+                .init(trigger: "email signature", text: "Best regards,\nSherlock Holmes\n{date}"),
+            ]))), CGSize(width: 600, height: 980)),
             ("settings-5-modes", AnyView(ModesPane()), CGSize(width: 600, height: 500)),
             ("settings-6-about", AnyView(AboutPane(actions: actions)), CGSize(width: 600, height: 600)),
             ("setup", AnyView(SetupView(actions: actions, lastResult: lastResult, close: {})), CGSize(width: 620, height: 760)),

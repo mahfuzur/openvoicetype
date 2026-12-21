@@ -3,7 +3,7 @@
 # recordings through its real code (Dictation.swift, the dictate.sh in its bundle, the result file and exit codes) with
 # stand-ins for the speech engine and Claude (scripts/testdata/fake-ovt-apple, fake-claude). It covers a cleaned
 # dictation, cleanup off, raw mode, a Claude limit with and without the on-device fallback, Apple's cleanup, a recording
-# that's too short or only a few words, failing speech engines, and Command Mode. Pasting isn't covered (it needs Accessibility).
+# that's too short or only a few words, snippets, failing speech engines, and Command Mode. Pasting isn't covered (it needs Accessibility).
 #
 # The scripts run in a temporary HOME, and the app keeps the test's settings in a store of its own, so your logs,
 # settings and licence are untouched. macOS only (a skip elsewhere).
@@ -46,7 +46,7 @@ sed -e 's/^OK   /ok    /' -e 's/^FAIL /FAIL  /' "$REPORT"
 passed="$(grep -c '^OK' "$REPORT")"
 failed="$(grep -c '^FAIL' "$REPORT")"
 # A run that stopped half way has no failures to show: the number of checks is part of the test.
-WANT=65
+WANT=74
 if ((status != 0)); then
   echo "FAIL  the app exited with $status"
   failed=$((failed + 1))

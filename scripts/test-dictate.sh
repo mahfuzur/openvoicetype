@@ -91,6 +91,39 @@ check "command" "$? $out" "0 HELLO WORLD [MAKE IT LOUDER]"
 check "command: result engine" "$(json engine "$rf")" claude
 out="$(printf 'make it louder' | FAKE_MODE=limit VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
 check "command at the limit" "$? [$out] $(json error "$rf")" "3 [] limit"
+
+# Snippets: a dictation that is a trigger becomes the saved text with no model; inside a sentence the model is told to
+# keep the trigger (<keep>), and the text goes in afterwards, untouched by the cleanup.
+sf="$SANDBOX/snippets.json"
+cat >"$sf" <<'JSON'
+[{"trigger": "my address", "text": "221B Baker Street\nLondon"},
+ {"trigger": "the date line", "text": "{date}, {time} ({date:iso} {time:24}, {weekday})"},
+ {"trigger": "broken", "text": ""}, "junk"]
+JSON
+snip() { VTT_SNIPPETS_FILE="$sf" VTT_RESULT_FILE="$rf" "$@"; }
+out="$(printf 'My Address.' | snip bash "$D" refine)"
+check "snippet: the whole dictation" "$? $out" "0 221B Baker Street"$'\n'"London"
+check "snippet: result file" "$(json status "$rf") $(json engine "$rf")" "snippet none"
+grep -q 'refine=snippet' "$LOGS/dictate.log" && r=yes || r=no
+check "snippet: logged" "$r" yes
+dump="$SANDBOX/claude-message.txt"
+out="$(printf 'please send the parcel to my address today' | snip env FAKE_CLAUDE_DUMP="$dump" bash "$D" refine)"
+check "snippet: inside a sentence" "$? $out" "0 PLEASE SEND THE PARCEL TO 221B Baker Street"$'\n'"London TODAY"
+grep -q '<keep>my address</keep>' "$dump" && r=yes || r=no
+check "snippet: the model is told to keep the trigger" "$r" yes
+grep -q 'Baker' "$dump" && r=yes || r=no
+check "snippet: its text never reaches the model" "$r" no
+out="$(printf 'send it to my address' | snip env VTT_REFINE=off bash "$D" refine)"
+check "snippet: with cleanup off" "$? $out" "0 send it to 221B Baker Street"$'\n'"London"
+# 1790000000 is 2026-09-21 14:13:20 UTC.
+out="$(printf 'the date line' | snip env SNIPPETS_NOW=1790000000 TZ=UTC bash "$D" refine)"
+check "snippet: date and time" "$out" "September 21, 2026, 2:13 PM (2026-09-21 14:13, Monday)"
+printf 'not json' >"$SANDBOX/bad-snippets.json"
+out="$(printf 'send it to my address' | VTT_SNIPPETS_FILE="$SANDBOX/bad-snippets.json" VTT_REFINE=off bash "$D" refine)"
+check "snippet: a broken file changes nothing" "$? $out" "0 send it to my address"
+printf '{"target":"selection","original":"my address"}' >"$cf"
+out="$(printf 'make it louder' | snip env VTT_COMMAND_FILE="$cf" bash "$D" command)"
+check "snippet: not in a command" "$? $out" "0 MY ADDRESS [MAKE IT LOUDER]"
 rm -f "$cf"
 
 # Offline: Claude is skipped.

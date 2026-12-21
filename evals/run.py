@@ -75,7 +75,13 @@ def case_env(case, args, log_file):
         # Evaluate the repo's prompts, not a personal override or dictionary.
         "PROMPT_FILE": "/nonexistent",
         "DICTIONARY_FILE": "/nonexistent",
+        "VTT_SNIPPETS_FILE": "/nonexistent",
     })
+    if case.get("snippets"):
+        # {"trigger": "text"}: the case's own snippets file, next to the log.
+        snippets_file = Path(log_file).with_name(f"snippets-{case['id']}.json")
+        snippets_file.write_text(json.dumps([{"trigger": k, "text": v} for k, v in case["snippets"].items()]))
+        env["VTT_SNIPPETS_FILE"] = str(snippets_file)
     return env
 
 

@@ -502,9 +502,18 @@ struct APIEndpointSection: View {
 
 struct DictionaryPane: View {
     @StateObject private var dictionary = DictionaryFile()
+    @StateObject private var snippets: SnippetsFile
     @StoredState private var newTerm = ""
     @StoredState private var newHeard = ""
     @StoredState private var newWanted = ""
+    @StoredState private var snippetTrigger = ""
+    @StoredState private var snippetText = ""
+    /// The snippet in the fields below, when changing one (nil: the fields add a new one).
+    @StoredState private var editingSnippet: UUID?
+
+    init(snippets: @autoclosure @escaping () -> SnippetsFile = SnippetsFile()) {
+        _snippets = StateObject(wrappedValue: snippets())
+    }
 
     var body: some View {
         Form {
@@ -554,9 +563,91 @@ struct DictionaryPane: View {
                 }
                 .font(.caption).foregroundColor(.secondary)
             }
+            snippetsSection
         }
         .formStyle(.grouped)
-        .onAppear { dictionary.load() }
+        .onAppear {
+            dictionary.load()
+            snippets.load()
+        }
+    }
+
+    private var snippetProblem: String? {
+        snippets.problem(trigger: snippetTrigger, text: snippetText, editing: editingSnippet)
+    }
+
+    private var snippetsSection: some View {
+        Section {
+            ForEach(snippets.snippets) { snippet in
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\u{201C}\(snippet.trigger)\u{201D}")
+                        Text(snippet.text.components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: " ⏎ "))
+                            .font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                    }
+                    Spacer()
+                    Button("Edit") {
+                        editingSnippet = snippet.id
+                        snippetTrigger = snippet.trigger
+                        snippetText = snippet.text
+                    }
+                    .buttonStyle(.link)
+                    removeButton {
+                        if editingSnippet == snippet.id { clearSnippetFields() }
+                        snippets.snippets.removeAll { $0.id == snippet.id }
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("When I say", text: $snippetTrigger, prompt: Text("my address"))
+                Text("type this")
+                TextEditor(text: $snippetText)
+                    .font(.body)
+                    .frame(height: 64)
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
+                    .accessibilityLabel("Text to insert")
+                HStack {
+                    // Only once something is typed: an empty form isn't a mistake.
+                    if !snippetTrigger.isEmpty || !snippetText.isEmpty, let problem = snippetProblem {
+                        Text(problem).font(.caption).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if editingSnippet != nil { Button("Cancel", action: clearSnippetFields) }
+                    Button(editingSnippet == nil ? "Add" : "Save", action: saveSnippet).disabled(snippetProblem != nil)
+                }
+            }
+        } header: {
+            Text("Snippets")
+        } footer: {
+            HStack(alignment: .top) {
+                Text("Say the trigger and its text is typed: on its own (no cleanup model sees it, and it works offline) "
+                    + "or inside a sentence. {date} and {time} become today's date and the time.")
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if FileManager.default.fileExists(atPath: SnippetsFile.url.path) {
+                    Button("Open File") { NSWorkspace.shared.open(SnippetsFile.url) }.buttonStyle(.link)
+                }
+            }
+            .font(.caption).foregroundColor(.secondary)
+        }
+    }
+
+    private func saveSnippet() {
+        guard snippetProblem == nil else { return }
+        let trigger = snippetTrigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let id = editingSnippet, let index = snippets.snippets.firstIndex(where: { $0.id == id }) {
+            snippets.snippets[index].trigger = trigger
+            snippets.snippets[index].text = snippetText
+        } else {
+            snippets.snippets.append(.init(trigger: trigger, text: snippetText))
+        }
+        clearSnippetFields()
+    }
+
+    private func clearSnippetFields() {
+        editingSnippet = nil
+        snippetTrigger = ""
+        snippetText = ""
     }
 
     private func removeButton(_ action: @escaping () -> Void) -> some View {

@@ -21,6 +21,16 @@ today's downloads: this only switches on in a build made with a store (`OVT_POLA
   name to Polar; nothing about dictations is ever sent. Being offline never removes a licence.
 - An install from before the paid release keeps everything.
 
+**Snippets.** Save text once and insert it by saying a short trigger: an address, a meeting link, an email signature.
+
+- Add them in **Settings → Dictionary → Snippets** (or the main window's Dictionary). They're kept in
+  `~/.config/voice-to-text/snippets.json`, which the `dictate` command uses too.
+- Say only the trigger and the text is typed as saved: no cleanup model sees it, and it works offline.
+- Say it inside a sentence and the sentence is cleaned up first, then the trigger is replaced. The cleanup model only
+  ever sees the trigger.
+- `{date}`, `{time}`, `{date:iso}`, `{time:24}`, `{day}`, `{month}`, `{year}` and `{weekday}` become the current date
+  and time.
+
 **Fixes.**
 
 - When the speech engine itself failed (a missing or broken Whisper model), the app said "No speech". It now says
