@@ -12,6 +12,11 @@ answer='sub answer { my $m = shift;
 args="$*"
 # FAKE_CLAUDE_DUMP=<file>: the message it was given is appended there, for tests of what the script sends.
 dump() { [[ -z "${FAKE_CLAUDE_DUMP:-}" ]] || printf '%s\n' "$1" >>"$FAKE_CLAUDE_DUMP"; }
+# FAKE_CLAUDE_SYSTEM=<file>: the system prompt it was started with is copied there.
+if [[ -n "${FAKE_CLAUDE_SYSTEM:-}" && "$args" == *"--system-prompt-file "* ]]; then
+  system_file="${args#*--system-prompt-file }"
+  [[ -f "${system_file%% *}" ]] && cat "${system_file%% *}" >"$FAKE_CLAUDE_SYSTEM"
+fi
 if [[ "$args" == *--help* ]]; then echo "--safe-mode --disable-slash-commands"; exit 0; fi
 if [[ "$args" == *"/nonexistent/vtt-probe"* ]]; then echo "Error: file not found"; exit 1; fi
 if [[ "$args" == "auth status --json" ]]; then echo '{"loggedIn": true}'; exit 0; fi

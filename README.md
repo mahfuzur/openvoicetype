@@ -53,7 +53,8 @@ SpeechAnalyzer for speech and Apple Intelligence for cleanup.
     to the team").
   - For text you can't edit (a web page, a PDF, a terminal), the answer goes to the clipboard.
 - **App-aware modes:** casual for chat, paragraphs for email, exact identifiers for code, lists for notes. In a
-  browser the mode follows the web app (Gmail, Slack, Google Docs…).
+  browser the mode follows the web app (Gmail, Slack, Google Docs…), and you can rewrite any mode's style in your own
+  words.
 - **Snippets:** say "my address" or "email signature" and your saved text is typed, on its own or inside a sentence.
   The cleanup model never sees the saved text.
 - **On-screen context** (off unless you turn it on): the cleanup sees the window's title and the text around your

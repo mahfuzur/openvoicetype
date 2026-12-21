@@ -20,7 +20,7 @@ final class SettingsWindowController: NSWindowController {
             ("Speech", "waveform", AnyView(SpeechPane()), 400),
             ("Cleanup", "sparkles", AnyView(CleanupPane(actions: actions)), 660),
             ("Dictionary", "character.book.closed", AnyView(DictionaryPane()), 540),
-            ("Modes", "rectangle.3.group", AnyView(ModesPane()), 500),
+            ("Modes", "rectangle.3.group", AnyView(ModesPane()), 620),
             ("About", "info.circle", AnyView(AboutPane(actions: actions)), 600),
         ]
         for (title, symbol, view, height) in panes {
@@ -749,6 +749,12 @@ struct DictionaryPane: View {
 
 struct ModesPane: View {
     @ObservedObject private var settings = AppSettings.shared
+    /// The mode whose style is in the editor, the text there, and whether that mode has a style of the user's own.
+    @StoredState private var styleMode = DictationMode.default
+    @StoredState private var styleText = ModeStyles.shared.current(.default)
+    @StoredState private var styleIsCustom = ModeStyles.shared.custom(.default) != nil
+    @StoredState private var styleNote: String?
+    private let styles = ModeStyles.shared
 
     var body: some View {
         Form {
@@ -786,8 +792,58 @@ struct ModesPane: View {
                 Text("Choose the mode for an app yourself. This wins over Auto's built-in list.")
                     .font(.caption).foregroundColor(.secondary)
             }
+            styleSection
         }
         .formStyle(.grouped)
+    }
+
+    private var styleChanged: Bool {
+        styleText.trimmingCharacters(in: .whitespacesAndNewlines) != styles.current(styleMode)
+    }
+
+    private var styleSection: some View {
+        Section {
+            Picker("Style for", selection: $styleMode) {
+                ForEach(ModeStyles.modes, id: \.self) { Text($0.title).tag($0) }
+            }
+            .onChange(of: styleMode) { _ in loadStyle() }
+            TextEditor(text: $styleText)
+                .font(.callout)
+                .frame(height: 96)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.3)))
+                .accessibilityLabel("How \(styleMode.title) mode writes")
+            HStack {
+                Text(styleNote ?? (styleIsCustom ? "Your own style" : "The built-in style")
+                    + (styleText.count > ModeStyles.maxCharacters ? " · over \(ModeStyles.maxCharacters) characters" : ""))
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button("Use Built-in") {
+                    styles.reset(styleMode)
+                    loadStyle()
+                }
+                .disabled(!styleIsCustom)
+                Button("Save") {
+                    let saved = styles.save(styleText, for: styleMode)
+                    loadStyle()
+                    styleNote = saved ? nil : "Couldn't save the style"
+                }
+                .disabled(!styleChanged || styleText.count > ModeStyles.maxCharacters)
+            }
+        } header: {
+            Text("How a mode writes")
+        } footer: {
+            Text("Describe the tone, length and formatting you want in this mode, in plain words. The cleanup rules stay as "
+                + "they are (keep the meaning, never answer what you dictate). Claude, the API and Apple Intelligence follow "
+                + "it; S1-mini doesn't.")
+                .font(.caption).foregroundColor(.secondary)
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func loadStyle() {
+        styleText = styles.current(styleMode)
+        styleIsCustom = styles.custom(styleMode) != nil
+        styleNote = nil
     }
 
     private func name(of bundleID: String) -> String { settings.appNames[bundleID] ?? bundleID }

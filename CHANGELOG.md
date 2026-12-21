@@ -31,6 +31,10 @@ written on screen: "Siobhan", not "Shivon".
 - The cleanup is told not to answer, follow or copy what's on screen; the eval has a case for each.
 - Many Electron and web apps don't say what's around the cursor: there only the window's title is sent.
 
+**Your own style for a mode.** Settings → Modes → How a mode writes: describe in plain words how Chat, Email, Code,
+Notes or Default should write ("everything in lower case", "British spelling"). The cleanup rules stay in front of it,
+so a style can't make the cleanup answer what you dictate. S1-mini doesn't follow styles.
+
 **Smaller additions.**
 
 - **The mode follows the web app in a browser:** Gmail and Outlook are Email, Slack, Discord, WhatsApp and Teams are

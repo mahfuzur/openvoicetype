@@ -63,6 +63,16 @@ choose the mode for any app yourself in **Settings → Modes**.
 | Default | Everything else | Balanced |
 | Raw | Chosen manually | No AI cleanup |
 
+**Your own style for a mode.** In **Settings → Modes → How a mode writes**, pick a mode and describe in plain words
+how it should write: "everything in lower case, no full stop at the end", "British spelling, short paragraphs", "always
+start emails with Hi and the first name". **Use Built-in** brings the original back.
+
+- It changes tone, length and formatting. The cleanup rules stay in front of it: the meaning is kept, and what you
+  dictate is never answered or acted on, whatever the style says.
+- Claude, the API and Apple Intelligence follow it. S1-mini has a fixed prompt and doesn't.
+- Styles are plain files in `~/.config/voice-to-text/modes/` (`chat.md`, `email.md`…, up to 2,000 characters each), and
+  the `dictate` command uses them too.
+
 **In a browser**, the mode comes from the web app in the window's title: Gmail, Outlook, Proton Mail, Fastmail and Yahoo
 Mail are Email; Slack, Discord, WhatsApp, Teams, Messenger, Telegram and Google Chat are Chat; Google Docs, Notion and
 Confluence are Notes. Any other page is Default. The title is only looked at on your Mac. It works in Safari, Chrome,

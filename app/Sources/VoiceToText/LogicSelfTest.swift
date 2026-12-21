@@ -103,6 +103,7 @@ enum LogicSelfTest {
         snippetChecks { name, passed, detail in check(name, passed, detail) }
         screenContextChecks { name, passed, detail in check(name, passed, detail) }
         smartTextChecks { name, passed, detail in check(name, passed, detail) }
+        modeStyleChecks { name, passed, detail in check(name, passed, detail) }
         return lines
     }
 
@@ -122,6 +123,32 @@ enum LogicSelfTest {
         func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
             completion(deactivation)
         }
+    }
+
+    /// A mode's own style: saved to a file the script reads, and back to the built-in when emptied or unchanged.
+    private static func modeStyleChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("mode-styles-selftest-\(UUID().uuidString)")
+        let builtIn = root.appendingPathComponent("built-in")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try? FileManager.default.createDirectory(at: builtIn, withIntermediateDirectories: true)
+        try? "Style: chat message.\n".write(to: builtIn.appendingPathComponent("chat.md"), atomically: true, encoding: .utf8)
+        let styles = ModeStyles(directory: root.appendingPathComponent("mine"), builtInDirectory: builtIn)
+        check("mode style: built-in until you write one", styles.custom(.chat) == nil && styles.current(.chat) == "Style: chat message.")
+        let saved = styles.save("  Short and warm.\n", for: .chat)
+        let onDisk = try? String(contentsOf: root.appendingPathComponent("mine/chat.md"), encoding: .utf8)
+        check("mode style: yours is saved where the script reads it", saved && onDisk == "Short and warm.\n"
+            && styles.current(.chat) == "Short and warm." && styles.custom(.email) == nil)
+        styles.save(String(repeating: "x", count: 2_500), for: .chat)
+        check("mode style: capped", styles.custom(.chat)?.count == ModeStyles.maxCharacters)
+        styles.save("Style: chat message.", for: .chat)
+        let backToBuiltIn = styles.custom(.chat) == nil
+        styles.save("Mine", for: .chat)
+        styles.save("   ", for: .chat)
+        check("mode style: unchanged or empty text goes back to the built-in", backToBuiltIn && styles.custom(.chat) == nil
+            && !FileManager.default.fileExists(atPath: root.appendingPathComponent("mine/chat.md").path))
+        check("mode style: every mode with a cleanup has a built-in one",
+              ModeStyles.modes.allSatisfy { !ModeStyles.shared.builtIn($0).isEmpty } && !ModeStyles.modes.contains(.raw))
     }
 
     /// The small additions: the mode for a web app, the space in front of a paste, and "send it".
