@@ -51,7 +51,8 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
 
 ## Linux (M7, in progress, see docs/plans/M7-linux.md)
 
-- A native Rust + GTK4 app in `linux/` (workspace; `ovt-core` holds the logic ported from Swift, with the
+- A native Rust + GTK4 app in `linux/`, in the repo's Cargo workspace (root `Cargo.toml`; `crates/ovt-core` holds the logic
+  ported from Swift, shared with the Windows app, with the
   `LogicSelfTest.swift` cases as tests). It runs the same `dictate.sh` with the same contract as the Mac app.
 - `dictate.sh` runs on both: `OS` (`uname -s`) switches only the folders and the desktop bits (sounds, notifications, the CLI's
   paste). Linux: `STATE_DIR` is `$XDG_RUNTIME_DIR/voice-to-text`, logs are `~/.local/state/voice-to-text`, and config and
@@ -62,6 +63,36 @@ hotkey -> pin the paste target (app, window, title; refuse password fields) and 
 - **Gotcha:** Ubuntu 25.10+ ships the Rust coreutils (uutils): `sleep`, `wc`, `tr`… are one program that picks its tool
   by its name, so a copy renamed (as tests do to fake a server) doesn't run. Test on `ubuntu:25.10` as well as 24.04.
 - Rust builds and tests run in Docker (`rust:1-bookworm`); Homebrew's cargo on the maintainer's Mac is broken (libgit2/llhttp).
+
+## Windows (M9, in progress, see docs/plans/M9-windows.md)
+
+- A native Rust app in `windows/crates/openvoicetype` (Win32 through windows-rs). It does **not** run `dictate.sh`: under
+  Git Bash a `refine` costs ~2.2 s of script time (209 ms on Linux; ~100 process starts at 15–60 ms each), and a native
+  `claude.exe` can't read an MSYS fifo ("The handle is invalid"). Measured on `windows-latest`, 2026-10-03.
+- **`crates/ovt-pipeline`** is the cleanup half of `dictate.sh` in Rust, and the script is its specification: same prompts,
+  flags, failure classes, statuses, exit codes and result file. **A change to the pipeline in `dictate.sh` must be made in
+  `ovt-pipeline` too** (and the reverse). Guards:
+  - golden tests: `crates/ovt-pipeline/golden/make-*.sh` run the script's own functions over inputs and write the expected
+    outputs; CI regenerates them and fails on a difference;
+  - `DICTATE=target/debug/ovt scripts/test-dictate.sh`: the same contract test against the `ovt` CLI;
+  - `evals/run.py --bin <ovt>`: the same evals.
+- `dictate.sh` still runs in Git Bash for the CLI (`OS=Windows`: `%APPDATA%`/`%LOCALAPPDATA%`/`%TEMP%` folders, no pre-start).
+- Windows folders: settings `%APPDATA%\voice-to-text`, models `%LOCALAPPDATA%\OpenVoiceType\models\{whisper,s1-mini}`,
+  logs `%LOCALAPPDATA%\voice-to-text\logs`, state `%TEMP%\voice-to-text` (`ovt_core::paths`).
+- Snippets are in `ovt-pipeline` too (`text::Snippets`, `finish_text`, `snippet_match`; the same file name in
+  `%APPDATA%\voice-to-text`). `{date}` and `{time}` use English names (the script's C locale), and `TZ=UTC` is honoured
+  by `Config.utc` because Windows has no `TZ` (the tests set it with `SNIPPETS_NOW`).
+- On-screen context is in `ovt-pipeline` too (`text::screen_block`, `Config.context_file`). The size for the log is
+  kept in `Report.screen`; there is no `.chars` side file.
+- Mode styles are in `ovt-pipeline` too (`text::system_prompt`, `Config.mode_styles_dir`, `MODE_STYLE_MAX`): the
+  folder is `%APPDATA%\voice-to-text\modes` on Windows.
+- `scripts/test-dictate.sh`: a check that `ovt` should answer too runs through `dictate …`, or `"${PROGRAM[@]}" …`
+  after `env`; one that only fits the script keeps `bash "$D" …`. `crates/ovt-pipeline/tests/fake-claude` follows
+  `scripts/testdata/fake-claude`.
+- Apple's engines (M5.6) are macOS-only: `ovt-pipeline` answers `CLEANUP=apple` as the script does on Linux and Windows
+  (Whisper's text, error `config`), and `FALLBACK_ENGINE=apple` means no S1-mini fallback.
+- Rust: one workspace at the repo root (`crates/` shared, `linux/crates/`, `windows/crates/`). Check Windows code from
+  the Mac with `cargo clippy --target x86_64-pc-windows-gnu` in Docker; CI runs the real tests on `windows-latest`.
 
 ## Calling Claude for cleanup
 
@@ -463,7 +494,7 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - CI (`ci.yml`, macOS job) runs `test-app.sh` after the build. It also runs `--logic-selftest` and fails on any `FAIL`, except the checks that depend on the
   runner (keyboard layout, frontmost app, Keychain), which become warnings. The self-test and the overlay snapshots run
   in the foreground under `perl -e 'alarm 120; exec @ARGV'`: the app quits by itself, and macOS has no `timeout`.
-- `cd linux && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`: the Linux crates.
+- `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (repo root): the Rust crates.
 - `./scripts/dictate.sh file <wav>`: processes an existing recording and prints the raw text, cleaned text and timings.
 - `./scripts/build-app.sh [--install]`: builds `app/` with SwiftPM into `app/build/VoiceToText.app`,
   bundling `scripts/dictate.sh`, `prompts/` and the helpers into it. `--install` copies it to `/Applications/OpenVoiceType.app` (the same name and place as the DMG, so there is one copy) and relaunches it.
