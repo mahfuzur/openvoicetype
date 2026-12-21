@@ -407,6 +407,21 @@ extension CleanupPane {
         }
     }
 
+    /// Built in steps with the type spelled out: as one long expression the newer Swift compiler gave up on it.
+    private var screenContextFooter: String {
+        let engine: String = screenContextEngine ?? "Claude or your API endpoint"
+        var text: String = "Off unless you turn it on. When on, each dictation also sends the window's title and the text "
+        text += "around the cursor (up to 1,500 characters before it and 500 after) to \(engine), so a name is spelled the "
+        text += "way it's written on screen. It's read through Accessibility: no screenshots, nothing from the clipboard. "
+        text += "Password fields, password managers and terminals are never read"
+        if screenContextEngine == nil {
+            text += ", and S1-mini and Apple Intelligence never get it: choose Claude or the API to use it."
+        } else {
+            text += ". Command Mode doesn't use it."
+        }
+        return text
+    }
+
     var screenContextSection: some View {
         Section {
             Toggle("Use what's on screen as a spelling hint", isOn: $settings.screenContext)
@@ -429,13 +444,7 @@ extension CleanupPane {
         } header: {
             Text("On-screen context")
         } footer: {
-            Text("Off unless you turn it on. When on, each dictation also sends the window's title and the text around the "
-                + "cursor (up to 1,500 characters before it and 500 after) to \(screenContextEngine ?? "Claude or your API endpoint"), "
-                + "so a name is spelled the way it's written on screen. It's read through Accessibility: no screenshots, "
-                + "nothing from the clipboard. Password fields, password managers and terminals are never read"
-                + (screenContextEngine == nil ? ", and S1-mini and Apple Intelligence never get it: choose Claude or the API to use it."
-                    : ". Command Mode doesn't use it."))
-                .font(.caption).foregroundColor(.secondary)
+            Text(screenContextFooter).font(.caption).foregroundColor(.secondary)
         }
     }
 
