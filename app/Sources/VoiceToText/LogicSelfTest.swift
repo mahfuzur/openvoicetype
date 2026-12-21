@@ -101,6 +101,7 @@ enum LogicSelfTest {
             && (payload?["turns"] as? [[String: String]])?.first?["instruction"] == "make it formal")
         licenseChecks { name, passed, detail in check(name, passed, detail) }
         snippetChecks { name, passed, detail in check(name, passed, detail) }
+        screenContextChecks { name, passed, detail in check(name, passed, detail) }
         return lines
     }
 
@@ -120,6 +121,37 @@ enum LogicSelfTest {
         func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
             completion(deactivation)
         }
+    }
+
+    /// On-screen context: what is cut from around the cursor, which apps are never read, and what the script is given.
+    private static func screenContextChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        let text = String(repeating: "a", count: 2_000) + "CURSOR" + String(repeating: "b", count: 700)
+        let cut = ScreenContext.slices(of: text, selection: NSRange(location: 2_000, length: 6))
+        check("screen context is capped around the cursor", cut.before == String(repeating: "a", count: 1_500)
+            && cut.after == String(repeating: "b", count: 500), "\(cut.before.count) before, \(cut.after.count) after")
+        let short = ScreenContext.slices(of: "Hi Siobhan, ", selection: NSRange(location: 12, length: 0))
+        check("screen context at the end of a short text", short.before == "Hi Siobhan, " && short.after == "")
+        // A cut that would land inside an emoji drops the emoji instead of leaving half of it.
+        let emoji = String(repeating: "x", count: 1_499) + "😀" + "|" + "😀" + String(repeating: "y", count: 498) + "😀z"
+        let cursor = (String(repeating: "x", count: 1_499) + "😀" + "|") as NSString
+        let split = ScreenContext.slices(of: "😀" + emoji, selection: NSRange(location: 2 + cursor.length, length: 0))
+        check("screen context never cuts a character in half", !split.before.unicodeScalars.contains("\u{FFFD}")
+            && !split.after.unicodeScalars.contains("\u{FFFD}") && split.before.hasSuffix("😀|") && split.after.hasPrefix("😀y")
+            && (split.before as NSString).length <= 1_500 && (split.after as NSString).length <= 500,
+            "\((split.before as NSString).length) before, \((split.after as NSString).length) after")
+        check("screen context with a selection out of range", ScreenContext.slices(of: "abc", selection: NSRange(location: 9, length: 0)) == ("", ""))
+        check("apps never read for context", ScreenContext.isExcluded("com.1password.1password", custom: [])
+            && ScreenContext.isExcluded("com.agilebits.onepassword7", custom: [])
+            && ScreenContext.isExcluded("in.sinew.Enpass-Desktop.App", custom: [])
+            && ScreenContext.isExcluded("com.apple.Passwords", custom: [])
+            && ScreenContext.isExcluded("com.apple.Terminal", custom: []) && ScreenContext.isExcluded(nil, custom: [])
+            && ScreenContext.isExcluded("com.example.Bank", custom: ["com.example.bank"])
+            && !ScreenContext.isExcluded("com.apple.mail", custom: ["com.example.bank"]))
+        let snapshot = ScreenContext.Snapshot(title: "Inbox", before: "Hi \"S\"\n", after: "")
+        let json = snapshot.payload.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: String]
+        check("screen context file", json == ["title": "Inbox", "before": "Hi \"S\"\n", "after": ""]
+            && !snapshot.isEmpty && ScreenContext.Snapshot(title: " ", before: "\n", after: "").isEmpty && snapshot.characters == 12)
     }
 
     /// The snippets file: what the editor accepts, how triggers are compared, and a round trip through a temporary file.

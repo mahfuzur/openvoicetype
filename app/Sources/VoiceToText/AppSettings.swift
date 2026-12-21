@@ -84,6 +84,18 @@ final class AppSettings: ObservableObject {
     /// Dictated text in the log, for debugging. Off by default: the log keeps timings and outcomes only.
     @Published var logText: Bool { didSet { defaults.set(logText, forKey: "logText") } }
 
+    /// On-screen context: with each dictation, the window's title and the text around the cursor go to the online
+    /// cleanup engine as a spelling hint (`ScreenContext`). Off by default.
+    @Published var screenContext: Bool { didSet { defaults.set(screenContext, forKey: "screenContext") } }
+    /// Apps the user never wants read for it (bundle ID → name), on top of `ScreenContext.builtInExclusions`.
+    @Published var screenContextExcluded: [String: String] {
+        didSet { defaults.set(screenContextExcluded, forKey: "screenContextExcluded") }
+    }
+    /// It applies now: it's on, and the engine cleaning up is Claude or the API (the on-device engines never get it).
+    var usesScreenContext: Bool {
+        screenContext && refine && ["claude", "openai"].contains(effectiveCleanupEngine)
+    }
+
     /// The cleanup engine dictation uses now. It's the chosen one, except that Claude and the API need Pro: once the
     /// trial is over without a licence, cleanup runs on this Mac instead (Apple's model, else S1-mini), or not at all
     /// ("none") when neither is there. The choice itself is kept, so a licence brings it straight back.
@@ -138,5 +150,7 @@ final class AppSettings: ObservableObject {
         setupCompleted = defaults.object(forKey: "setupCompleted") as? Bool ?? ModelCatalog.whisper.contains { $0.isInstalled }
         checkForUpdates = bool("checkForUpdates", true)
         logText = bool("logText", false)
+        screenContext = bool("screenContext", false)
+        screenContextExcluded = defaults.dictionary(forKey: "screenContextExcluded") as? [String: String] ?? [:]
     }
 }

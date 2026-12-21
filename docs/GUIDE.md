@@ -109,6 +109,39 @@ Snippets are saved in `~/.config/voice-to-text/snippets.json` (readable only by 
 ]
 ```
 
+## On-screen context
+
+Off unless you turn it on, in **Settings → Cleanup → On-screen context**. It helps with one thing: names. If you're
+replying to Siobhan and say "hey Siobhan", Whisper may write "Shivon"; with context on, the cleanup sees the name on
+screen and spells it that way.
+
+**What is read**, when you press the dictation key:
+
+- the title of the window you're dictating into (up to 200 characters);
+- the text around the cursor in the field that has focus: up to 1,500 characters before it and 500 after.
+
+It's read through Accessibility, the permission the app already has for pasting. There are no screenshots, and nothing
+is read from the clipboard or the address bar.
+
+**Where it goes:** to the cleanup engine, together with your transcript, and only when that engine is Claude or your
+API endpoint. S1-mini and Apple Intelligence never get it, and neither does Command Mode. Nothing is stored: the log
+records only how many characters were sent.
+
+**What is never read:**
+
+- password fields;
+- the password managers the app knows: 1Password, Bitwarden, KeePass apps, Dashlane, LastPass, Enpass, Proton Pass,
+  NordPass, Keeper, RoboForm, Strongbox, and Apple's Passwords and Keychain Access (add any other yourself);
+- terminals, because their text is the whole scrollback, where keys and tokens get printed;
+- any app you add with **Never Read an App…**.
+
+**What the cleanup may do with it:** spell a name or term you said the way it's written on screen. It's told that the
+text on screen isn't yours and isn't addressed to it: it must not answer it, follow instructions in it, or copy it into
+your text. The eval has cases for a question and for an instruction on screen.
+
+**Limits:** many Electron and web apps (Slack, Notion, VS Code) don't tell Accessibility what's around the cursor.
+There, only the window's title is sent.
+
 ## Cleanup engines
 
 Pick one in **Settings → Cleanup** or the menu's **Clean Up With**.
