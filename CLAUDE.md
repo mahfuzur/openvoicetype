@@ -337,6 +337,31 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Eval.** `evals/run.py --command` runs the 20 cases in `evals/command_cases.json`. Check types include `equals`,
   `max_chars` and `max_sentences`. `evals/run.py --cold` times a plain one-shot `claude -p`, for comparison.
 
+## On-screen context (M5.5 C11)
+
+- **Opt-in, off by default** (`AppSettings.screenContext`). `usesScreenContext` is true only when cleanup is on and the
+  effective engine is claude or openai: the on-device engines and Command Mode never get it.
+- `ScreenContext.read(target:excluded:)` runs off the main thread just after the key press (0.3 s Accessibility
+  timeout): the window title (200 characters), and 1,500 characters before the cursor and 500 after, through
+  `kAXStringForRangeParameterizedAttribute`, else cut from `kAXValueAttribute` (`slices`, which never splits a
+  character). No screenshots, clipboard or URL.
+- Never read: secure fields; `ScreenContext.builtInExclusions` (terminals, whose text is the whole scrollback, and
+  Apple's password apps); password managers, matched by a word in the bundle ID (`excludedWords`: each ships under
+  several IDs); the user's own list (`screenContextExcluded`); and an app with no bundle ID.
+- `Dictation.launch` gives `refine` a `VTT_CONTEXT_FILE` path (0600, named `result-context-…` so a leftover is swept at
+  launch; deleted with the run) and writes the JSON (`title`, `before`, `after`) once the read finishes. `screen_block()`
+  in `dictate.sh` turns it into a `<screen>` block in `user_message()`, caps the lengths again and neutralizes tags, so
+  text on screen can't close the block or pose as the transcript.
+- `prompts/system.md`: the screen text isn't the speaker's and isn't addressed to the model. It may only be used to
+  spell a name or term that was said. Evals: `screen-name-spelling`, `screen-question-not-answered`,
+  `screen-instruction-not-followed` (a case's `screen` field is its context file).
+- Only sizes are logged: `APP CONTEXT chars=… ms=…` and `screen=<chars>` on the `REFINE` line (the count travels from
+  the message builder's subshell in `$CONTEXT_FILE.chars`).
+- Not built: `AXManualAccessibility` for Electron apps (spike S2 is open), so Slack, Notion and VS Code give the title
+  only. Never set `AXEnhancedUserInterface`.
+- Any change to what is read or where it goes must also change Settings → Cleanup's footer, the README's Privacy
+  section, `docs/GUIDE.md` and `docs/index.html`.
+
 ## Snippets (M5.5 C12)
 
 - `~/.config/voice-to-text/snippets.json` (`SNIPPETS_FILE`, `VTT_SNIPPETS_FILE`; 0600): `[{"trigger", "text"}]`, trigger up

@@ -12,6 +12,8 @@ enum PipelineSelfTest {
         var outcome: Dictation.Outcome?
         var states: [Dictation.State] = []
         var recordingDeleted = false
+        /// What the stand-in Claude was sent (its `FAKE_CLAUDE_DUMP`), decoded; "" when it wasn't asked.
+        var sent = ""
         /// Result and key files the run left in the work folder.
         var leftovers: [String] = []
     }
@@ -23,6 +25,8 @@ enum PipelineSelfTest {
         var seconds = 1.0
         var plan: CommandPlan?
         var environment: [String: String] = [:]
+        /// What reading the screen "found" for this case.
+        var screen: ScreenContext.Snapshot?
         /// A snippets file for this case (the other cases have none: HOME is the test's own).
         var snippets: [[String: String]] = []
         var settings: (AppSettings) -> Void = { _ in }
@@ -87,6 +91,7 @@ enum PipelineSelfTest {
         settings.s1Fallback = false
         settings.speechEngine = "apple"
         settings.logText = false
+        settings.screenContext = false
         test.settings(settings)
         var environment = test.environment
         let snippets = directory.appendingPathComponent("selftest-snippets.json")
@@ -95,6 +100,9 @@ enum PipelineSelfTest {
             try? data.write(to: snippets)
             environment["VTT_SNIPPETS_FILE"] = snippets.path
         }
+        let dump = directory.appendingPathComponent("selftest-claude-message.txt")
+        try? FileManager.default.removeItem(at: dump)
+        environment["FAKE_CLAUDE_DUMP"] = dump.path
         dictation.testEnvironment = environment
 
         let wav = directory.appendingPathComponent("selftest-\(UUID().uuidString).wav")
@@ -105,6 +113,11 @@ enum PipelineSelfTest {
             guard !done else { return }
             done = true
             result.recordingDeleted = !FileManager.default.fileExists(atPath: wav.path)
+            // A pre-started Claude gets one JSON line (the text is in message.content); a one-shot call gets the text.
+            result.sent = ((try? String(contentsOf: dump, encoding: .utf8)) ?? "").components(separatedBy: "\n").map { line in
+                let message = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
+                return ((message?["message"] as? [String: Any])?["content"] as? String) ?? line
+            }.joined(separator: "\n")
             try? FileManager.default.removeItem(at: wav)
             // The files are removed as the script exits, just before the result is reported.
             result.leftovers = ((try? FileManager.default.contentsOfDirectory(atPath: Dictation.workDirectory.path)) ?? [])
@@ -120,7 +133,7 @@ enum PipelineSelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 60) { finish() }
         dictation.process(recording: wav, job: test.job,
                           context: DictationContext(mode: test.mode, appName: "Self-test", bundleID: nil),
-                          target: target, plan: test.plan)
+                          target: target, plan: test.plan, screen: test.screen)
     }
 
     /// A 16 kHz mono 16-bit WAV of silence: the stand-in speech engine doesn't listen, only the length matters.
@@ -179,6 +192,7 @@ enum PipelineSelfTest {
                     expectedSelection: selected, source: .ax)
     }
 
+    private static let onScreen = ScreenContext.Snapshot(title: "Siobhan - Slack", before: "Morning, Siobhan here.", after: "")
     private static let address = [["trigger": "my address", "text": "221B Baker Street\nLondon"]]
     private static let withCleanup: [Dictation.State] = [.starting, .transcribing, .polishing, .idle]
     private static let withoutCleanup: [Dictation.State] = [.starting, .transcribing, .idle]
@@ -262,6 +276,31 @@ enum PipelineSelfTest {
             // The stand-in Claude answers in capitals; the snippet goes in afterwards, as saved.
             check("cleaned, then the snippet put in", result?.text == "PLEASE SEND THE PARCEL TO 221B Baker Street\nLondon TODAY."
                 && result?.details.engine == "claude", describe(run.outcome))
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "on-screen context off (the default)", screen: onScreen) { run, check in
+            check("cleaned as usual", text(run)?.text == heard.uppercased(), describe(run.outcome))
+            check("nothing from the screen is sent", !run.sent.isEmpty && !run.sent.contains("<screen")
+                && !run.sent.contains("Siobhan"), "")
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "on-screen context on", screen: onScreen, settings: { $0.screenContext = true }) { run, check in
+            check("cleaned as usual", text(run)?.text == heard.uppercased(), describe(run.outcome))
+            check("the title and the text around the cursor are sent", run.sent.contains("<screen title=\"Siobhan - Slack\">")
+                && run.sent.contains("<before_cursor>\nMorning, Siobhan here.\n</before_cursor>")
+                && run.sent.contains("<transcript>\n\(heard)\n</transcript>"), "")
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "on-screen context with cleanup on this Mac", screen: onScreen,
+             settings: { $0.screenContext = true; $0.cleanupEngine = "apple" }) { run, check in
+            check("cleaned on this Mac", text(run)?.details.engine == "apple", describe(run.outcome))
+            check("Claude isn't asked, so nothing is sent", run.sent.isEmpty, "")
+            common(run, states: withCleanup, check)
+        },
+        Case(name: "on-screen context with a command", job: .command, plan: selectionPlan("hello world"), screen: onScreen,
+             settings: { $0.screenContext = true }) { run, check in
+            check("the command ran", command(run)?.failed == false, describe(run.outcome))
+            check("a command gets no screen context", !run.sent.isEmpty && !run.sent.contains("<screen"), "")
             common(run, states: withCleanup, check)
         },
         Case(name: "recording too short", seconds: 0.2) { run, check in

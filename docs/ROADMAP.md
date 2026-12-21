@@ -50,7 +50,7 @@ post-processing, rich paste, and the eval harness (`evals/`). Eval: 30% → **10
 | M4 | Settings window, first-run setup and DMG | 7–9 days | ✅ Released as v0.1.0 (2026-09-24); a test on a second Mac is still to do ([plan](plans/M4-app-and-install.md)) | Anyone can install it from a DMG with no Homebrew or Terminal, and set it up in a real window |
 | M5 | Open-source release | 2–3 days | ✅ Released as v0.2.0 (2026-09-25): renamed to **OpenVoiceType**, terms check, community files, repo renamed. The demo GIF is deferred ([plan](plans/M5-open-source-release.md)) | Name, terms check, demo, the first tagged DMG |
 | M5.4 | Trust release | 7–9 days | ✅ Released as v0.4.0 (2026-09-25) ([plan](plans/M5.4-trust-release.md)) | From an outside review: private logs, safe pasting, a guard for changed numbers and "not", an isolated Claude call with clear errors, and an OpenAI-compatible provider so cleanup doesn't depend on Claude alone |
-| M5.5 | Command Mode, on-screen context and snippets | 11–14 days | ◐ Command Mode released as v0.5.0 (2026-09-25); snippets built (2026-12-22); context next, in v0.6.0 ([plan](plans/M5.5-command-mode-context-snippets.md), [research](research/2026-09-25-command-mode-and-cli.md)) | Closes the biggest gap: editing the selection by voice. v0.5.0 = Command Mode; then context and snippets (the Apple speech engine moved to M5.6) |
+| M5.5 | Command Mode, on-screen context and snippets | 11–14 days | ◐ Command Mode released as v0.5.0 (2026-09-25); snippets and on-screen context built (2026-12-22), for v0.6.0 ([plan](plans/M5.5-command-mode-context-snippets.md), [research](research/2026-09-25-command-mode-and-cli.md)) | Closes the biggest gap: editing the selection by voice. v0.5.0 = Command Mode; then context and snippets (the Apple speech engine moved to M5.6) |
 | M5.6 | Apple on-device engines | 6–8 days | ◐ Planned (2026-10-18) ([plan](plans/M5.6-apple-on-device.md)) | On macOS 26+, Apple's SpeechAnalyzer as a speech engine and Apple's on-device language model as a cleanup engine and offline fallback: the whole pipeline on the Mac with nothing to download |
 | M6 | More providers | 3–4 days | Not started | Turns it into a platform: pick Codex, Gemini, Ollama or an API as well as Claude and S1-mini |
 | M7 | Linux app | 35–50 days | ◐ P0 done, P1 spike 1 merged (2026-10-03) ([plan](plans/M7-linux.md)) | Requested in [#14](https://github.com/mahfuzur/openvoicetype/issues/14): a native Rust + GTK4 app with full parity, sharing `dictate.sh`, the prompts and the evals |
@@ -303,8 +303,8 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
   rewrites the selection in place, with ⌘Z, follow-ups ("shorter still") and Restore Original. With nothing selected, it edits
   the last dictation or writes new text at the cursor. Read-only text and terminals get the answer on the clipboard. Every
   failure says what happened. Claude only.
-- **On-screen context:** opt-in. The window title and the text around the cursor, read through Accessibility, as spelling hints.
-  No screenshots.
+- **On-screen context (built 2026-12-22, without the Electron part):** opt-in. The window title and the text around the
+  cursor, read through Accessibility, as spelling hints. No screenshots.
 - **Snippets (built 2026-12-22):** a spoken trigger inserts saved text, alone (no Claude call) or inside a sentence.
 - **Small additions:** website modes from the browser's window title, smart spacing, and "send it" in chat apps.
 - **Apple speech engine (macOS 26):** moved to [M5.6](#m56-apple-on-device-engines) on 2026-10-18, together with Apple's

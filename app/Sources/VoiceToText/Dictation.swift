@@ -134,6 +134,9 @@ final class Dictation {
     private var startContext: DictationContext?
     private var startTarget: PasteTarget?
     private var recordingStartedAt: Date?
+    /// On-screen context for this dictation (opt-in), read just after the key press, and which read it belongs to.
+    private var screenContext: ScreenContext.Snapshot?
+    private var screenContextRead: UUID?
 
     init(scriptURL: URL) {
         self.scriptURL = scriptURL
@@ -166,6 +169,7 @@ final class Dictation {
         }
         begin(job, target: target, context: contextProvider?() ?? DictationContext.current(override: nil))
         prestart()
+        readScreenContext(target)
         recorder.start(to: recordingURL, deviceUID: settings.inputDeviceUID, onReady: { [weak self] in
             guard let self, self.state == .starting else { return }
             self.state = .recording
@@ -196,17 +200,56 @@ final class Dictation {
         commandRefusal = nil
         startTarget = target
         startContext = context
+        screenContext = nil
+        screenContextRead = nil
         state = .starting
+    }
+
+    /// The dictation's cleanup will get on-screen context: the setting applies, and this mode is cleaned up.
+    private var wantsScreenContext: Bool {
+        job == .dictation && settings.usesScreenContext && startContext?.mode != .raw
+    }
+
+    /// Reads the text around the cursor off the main thread (an app that is busy can take a moment to answer) and
+    /// hands it to the waiting `refine`. A dictation that has ended or been replaced by then ignores it.
+    private func readScreenContext(_ target: PasteTarget) {
+        guard wantsScreenContext else { return }
+        let read = UUID()
+        screenContextRead = read
+        let excluded = Set(settings.screenContextExcluded.keys)
+        let started = Date()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let snapshot = ScreenContext.read(target: target, excluded: excluded)
+            DispatchQueue.main.async {
+                guard let self, self.screenContextRead == read else { return }
+                self.screenContext = snapshot
+                // Its size only, never what it says.
+                AppLog.write("CONTEXT chars=\(snapshot?.characters ?? 0) ms=\(Self.milliseconds(since: started)) "
+                    + "app=\"\(target.appName)\"")
+                self.writeScreenContext(to: self.prestartedRefine)
+            }
+        }
+    }
+
+    /// Writes the context where this `refine` reads it (`VTT_CONTEXT_FILE`, 0600, deleted with the run).
+    private func writeScreenContext(to run: ScriptRun?) {
+        guard let url = run?.contextURL, let data = screenContext?.payload else { return }
+        FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600])
     }
 
     /// The pipeline self-test's way in (`--pipeline-selftest`): a recording that already exists goes through everything
     /// a dictation or a command does after the key press, except the microphone and loading the speech server.
     func process(recording wav: URL, job: Job = .dictation, context: DictationContext, target: PasteTarget,
-                 plan: CommandPlan? = nil) {
+                 plan: CommandPlan? = nil, screen: ScreenContext.Snapshot? = nil) {
         guard state == .idle else { return }
         begin(job, target: target, context: context)
         commandPlan = plan
         prestart(speech: false)
+        // What reading the screen would have found (the test has no window to read).
+        if wantsScreenContext {
+            screenContext = screen
+            writeScreenContext(to: prestartedRefine)
+        }
         recorded(wav, speechSeconds: 0)
     }
 
@@ -303,6 +346,7 @@ final class Dictation {
             timing.prestarted = true
         } else {
             refineRun = launch(["refine"], extraEnv: Self.contextEnv(context))
+            writeScreenContext(to: refineRun)
         }
         let cleanupStarted = Date()
         guard let refineRun else {
@@ -524,6 +568,8 @@ final class Dictation {
     }
 
     private func finish(_ outcome: Outcome) {
+        screenContext = nil
+        screenContextRead = nil
         state = .idle
         onFinish?(outcome)
     }
@@ -568,6 +614,7 @@ final class Dictation {
         var files: [URL] = []
         var resultURL: URL?
         var commandURL: URL?
+        var contextURL: URL?
         if args.first == "refine" || args.first == "command" {
             try? FileManager.default.createDirectory(at: Self.workDirectory, withIntermediateDirectories: true)
             let result = Self.workDirectory.appendingPathComponent("result-\(UUID().uuidString).json")
@@ -581,6 +628,14 @@ final class Dictation {
                 files.append(command)
                 commandURL = command
             }
+            if args.first == "refine", wantsScreenContext {
+                // Written once the screen has been read (just after the key press); the script reads it when the
+                // transcript arrives. The name starts with "result-" so a crash's leftover is swept at launch.
+                let context = Self.workDirectory.appendingPathComponent("result-context-\(UUID().uuidString).json")
+                env["VTT_CONTEXT_FILE"] = context.path
+                files.append(context)
+                contextURL = context
+            }
             let engine = args.first == "command" ? settings.commandEngine : settings.effectiveCleanupEngine
             if engine == "openai", let key = APIKeychain.key(for: settings.openaiBaseURL),
                let keyFile = Self.privateFile(named: "key-\(UUID().uuidString)", contents: key) {
@@ -589,7 +644,7 @@ final class Dictation {
             }
         }
         let run = ScriptRun(scriptPath: scriptURL.path, args: args, environment: environment(env), files: files,
-                            resultURL: resultURL, commandURL: commandURL)
+                            resultURL: resultURL, commandURL: commandURL, contextURL: contextURL)
         if run == nil { files.forEach { try? FileManager.default.removeItem(at: $0) } }
         return run
     }
@@ -623,12 +678,15 @@ final class ScriptRun {
     private let resultURL: URL?
     /// `command` only: where its JSON goes (`VTT_COMMAND_FILE`).
     let commandURL: URL?
+    /// `refine` with on-screen context: where its JSON goes (`VTT_CONTEXT_FILE`).
+    let contextURL: URL?
 
     init?(scriptPath: String, args: [String], environment: [String: String], files: [URL] = [], resultURL: URL? = nil,
-          commandURL: URL? = nil) {
+          commandURL: URL? = nil, contextURL: URL? = nil) {
         self.files = files
         self.resultURL = resultURL
         self.commandURL = commandURL
+        self.contextURL = contextURL
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
         process.arguments = [scriptPath] + args
         process.environment = environment

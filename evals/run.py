@@ -90,6 +90,11 @@ def case_env(case, args, log_file):
         "VTT_PROMPTS_DIR": str(ROOT / "prompts"),
         "VTT_SNIPPETS_FILE": "/nonexistent",
     })
+    if case.get("screen"):
+        # {"title", "before", "after"}: on-screen context, as the app writes it.
+        context_file = Path(log_file).with_name(f"screen-{case['id']}.json")
+        context_file.write_text(json.dumps(case["screen"]))
+        env["VTT_CONTEXT_FILE"] = str(context_file)
     if case.get("snippets"):
         # {"trigger": "text"}: the case's own snippets file, next to the log.
         snippets_file = Path(log_file).with_name(f"snippets-{case['id']}.json")
