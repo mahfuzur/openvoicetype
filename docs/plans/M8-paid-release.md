@@ -132,7 +132,17 @@ anything about dictations. The Pro pane says so next to the key field.
 ## 5. Not in this milestone
 
 - A persistent, searchable history (the README promises "in memory only"; it would be opt-in and its own decision).
-- A `openvoicetype://license/<key>` link from the receipt email, Sparkle updates, a Homebrew cask.
+- A `openvoicetype://license/<key>` link from the receipt email, a Homebrew cask.
+- **Updates inside the app.** Today the app checks GitHub once a day and opens the release page; a buyer will expect it
+  to update itself. Looked at on 2026-12-22 and left for after L5, because both ways depend on it:
+  - **Sparkle** needs its own signing key (EdDSA) that only you should create and hold: losing it means no more
+    updates, leaking it means someone else can ship one. It also adds a framework that `build-app.sh` would have to
+    embed and sign by hand, an appcast file on the website, and a signing step in `release.yml`.
+  - **Our own updater** (download the DMG, check that the app inside satisfies the running app's designated requirement,
+    swap the bundle, relaunch) needs no new key. The open question is macOS's App Management protection: an app may
+    replace another app's bundle without a prompt only when both carry the same Team ID, and the self-signed "Voice
+    to Text Release" certificate has none. With a Developer ID (L5) this goes away.
+  - Either way it installs code, so it wants a test with a real release on a second Mac before it ships.
 - Team licences, an affiliate programme, student discounts (VoiceInk has all three; add them when there are buyers).
 - The coding-agent hook seen in Superwhisper.
 
@@ -155,6 +165,7 @@ In order. Each of these is yours to do or decide: accounts, money and public cla
 | ☐ L11 | Check S1-mini's licence for use in a paid app | Apache 2.0 plus a naming clause; the app downloads the model, it doesn't bundle it. Read the clause again before launch |
 | ☐ L12 | The demo GIF (open item 3) and three screenshots of the main window | A paid page needs to show the product |
 | ☐ L13 | Release v1.0.0 | The first store build; older installs become early supporters |
+| ☐ L14 | Decide how the app updates itself (see §5), once L5 has given the app a Team ID | Until then: the daily check and the release page |
 
 ## 7. Risks
 
