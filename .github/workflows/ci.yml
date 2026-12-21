@@ -6,8 +6,9 @@ on:
   pull_request:
 
 jobs:
+  # macos-15 is the oldest macOS image GitHub still runs (macos-14 was retired): this job checks the older toolchain.
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
