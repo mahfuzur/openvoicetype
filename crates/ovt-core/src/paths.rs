@@ -1,10 +1,19 @@
 //! Where things live. These must match `scripts/dictate.sh`, which picks the same folders, with the `voice-to-text`
-//! folder names the macOS app and the CLI have always used:
+//! folder names the macOS app and the CLI have always used, and the app's own `OpenVoiceType` folder for the models
+//! (`app_data_dir` names it on all three platforms):
 //! - Linux: the XDG base directories;
-//! - Windows: `%APPDATA%\\voice-to-text` for settings, `%LOCALAPPDATA%\\voice-to-text` for models and logs, and
-//!   `%TEMP%\\voice-to-text` for runtime state (docs/plans/M8-windows.md).
+//! - Windows: `%APPDATA%\\voice-to-text` for settings, `%LOCALAPPDATA%\\voice-to-text\\logs` for logs,
+//!   `%LOCALAPPDATA%\\OpenVoiceType\\models` for models, and `%TEMP%\\voice-to-text` for runtime state
+//!   (docs/plans/M9-windows.md).
 
 use std::path::PathBuf;
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
 
 /// `config.sh` (the CLI's), `dictionary.txt`, `prompt.txt` and the app's settings.
 pub fn config_dir() -> PathBuf {
@@ -20,17 +29,42 @@ pub fn settings_file() -> PathBuf {
     config_dir().join("settings.json")
 }
 
-/// Where the models go, in `whisper/` and `s1-mini/`, shared with the CLI.
-pub fn data_home() -> PathBuf {
-    platform::data_home()
+/// The app's own data folder, the same on every platform as in `ModelManager.swift`, `dictate.sh` and `install.sh`.
+pub fn app_data_dir() -> PathBuf {
+    app_data_dir_on(std::env::consts::OS)
+}
+
+fn app_data_dir_on(os: &str) -> PathBuf {
+    match os {
+        "macos" => home().join("Library/Application Support/OpenVoiceType"),
+        "windows" => match std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+            Some(path) if path.is_absolute() => path,
+            _ => home().join("AppData").join("Local"),
+        }
+        .join("OpenVoiceType"),
+        _ => xdg("XDG_DATA_HOME", ".local/share").join("openvoicetype"),
+    }
+}
+
+/// An XDG variable, if set to an absolute path (the spec says to ignore relative ones), else `$HOME/<fallback>`.
+fn xdg(variable: &str, fallback: &str) -> PathBuf {
+    match std::env::var_os(variable).map(PathBuf::from) {
+        Some(path) if path.is_absolute() => path,
+        _ => home().join(fallback),
+    }
+}
+
+/// The downloaded models, shared with the CLI: `whisper/` and `s1-mini/`.
+pub fn models_dir() -> PathBuf {
+    app_data_dir().join("models")
 }
 
 pub fn whisper_dir() -> PathBuf {
-    data_home().join("whisper")
+    models_dir().join("whisper")
 }
 
 pub fn s1_dir() -> PathBuf {
-    data_home().join("s1-mini")
+    models_dir().join("s1-mini")
 }
 
 /// Runtime state: pid files, per-run result and key files, recordings.
@@ -49,27 +83,11 @@ pub fn log_file() -> PathBuf {
 
 #[cfg(unix)]
 mod platform {
+    use super::xdg;
     use std::path::PathBuf;
-
-    fn home() -> PathBuf {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
-    }
-
-    /// An XDG variable, if set to an absolute path (the spec says to ignore relative ones), else `$HOME/<fallback>`.
-    fn xdg(variable: &str, fallback: &str) -> PathBuf {
-        match std::env::var_os(variable).map(PathBuf::from) {
-            Some(path) if path.is_absolute() => path,
-            _ => home().join(fallback),
-        }
-    }
 
     pub fn config_home() -> PathBuf {
         xdg("XDG_CONFIG_HOME", ".config")
-    }
-
-    /// `~/.local/share`.
-    pub fn data_home() -> PathBuf {
-        xdg("XDG_DATA_HOME", ".local/share")
     }
 
     /// `$XDG_RUNTIME_DIR` is private to the user and cleared at logout (macOS uses its per-user `$TMPDIR` for this).
@@ -111,18 +129,14 @@ mod platform {
         known("APPDATA", "AppData\\Roaming")
     }
 
-    /// `%LOCALAPPDATA%\\voice-to-text`: models are large and stay on this machine.
-    pub fn data_home() -> PathBuf {
-        known("LOCALAPPDATA", "AppData\\Local").join("voice-to-text")
-    }
-
     /// `%TEMP%\\voice-to-text`: in the user's own profile (Windows reads `TMP` first, then `TEMP`; both are normally the same).
     pub fn state_dir() -> PathBuf {
         std::env::temp_dir().join("voice-to-text")
     }
 
+    /// `%LOCALAPPDATA%\\voice-to-text\\logs`: logs stay on this machine.
     pub fn log_dir() -> PathBuf {
-        data_home().join("logs")
+        known("LOCALAPPDATA", "AppData\\Local").join("voice-to-text").join("logs")
     }
 }
 
@@ -142,7 +156,19 @@ mod tests {
         std::fs::create_dir_all(&runtime).unwrap();
         std::env::set_var("XDG_RUNTIME_DIR", &runtime);
         assert_eq!(dictionary_file(), PathBuf::from("/home/u/.config/voice-to-text/dictionary.txt"));
-        assert_eq!(whisper_dir(), PathBuf::from("/home/u/.local/share/whisper"));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(whisper_dir(), PathBuf::from("/home/u/.local/share/openvoicetype/models/whisper"));
+        assert_eq!(app_data_dir_on("linux"), PathBuf::from("/home/u/.local/share/openvoicetype"));
+        assert_eq!(app_data_dir_on("macos"), PathBuf::from("/home/u/Library/Application Support/OpenVoiceType"));
+        std::env::set_var("LOCALAPPDATA", "/c/Users/u/AppData/Local");
+        assert_eq!(app_data_dir_on("windows"), PathBuf::from("/c/Users/u/AppData/Local/OpenVoiceType"));
+        std::env::remove_var("LOCALAPPDATA");
+        assert_eq!(app_data_dir_on("windows"), PathBuf::from("/home/u/AppData/Local/OpenVoiceType"));
+        std::env::set_var("XDG_DATA_HOME", "/data");
+        assert_eq!(app_data_dir_on("linux"), PathBuf::from("/data/openvoicetype"));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(s1_dir(), PathBuf::from("/data/openvoicetype/models/s1-mini"));
+        std::env::remove_var("XDG_DATA_HOME");
         assert_eq!(state_dir(), runtime.join("voice-to-text"));
         std::env::set_var("XDG_RUNTIME_DIR", "/nonexistent/run");
         let uid = unsafe { libc::getuid() };
@@ -162,7 +188,8 @@ mod tests {
         std::env::set_var("APPDATA", r"C:\Users\u\AppData\Roaming");
         std::env::set_var("LOCALAPPDATA", r"C:\Users\u\AppData\Local");
         assert_eq!(dictionary_file(), PathBuf::from(r"C:\Users\u\AppData\Roaming\voice-to-text\dictionary.txt"));
-        assert_eq!(whisper_dir(), PathBuf::from(r"C:\Users\u\AppData\Local\voice-to-text\whisper"));
+        assert_eq!(whisper_dir(), PathBuf::from(r"C:\Users\u\AppData\Local\OpenVoiceType\models\whisper"));
+        assert_eq!(s1_dir(), PathBuf::from(r"C:\Users\u\AppData\Local\OpenVoiceType\models\s1-mini"));
         assert_eq!(log_file(), PathBuf::from(r"C:\Users\u\AppData\Local\voice-to-text\logs\dictate.log"));
         assert!(state_dir().ends_with("voice-to-text"));
     }

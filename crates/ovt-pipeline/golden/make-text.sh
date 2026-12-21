@@ -23,13 +23,13 @@ cd "$REPO" || exit 1
 eval "$(sed -n '/^load_dictionary()/,/^}/p; /^trim()/,/^}/p; /^vocabulary()/,/^}/p; /^whisper_prompt()/,/^}/p
   /^system_prompt()/,/^}/p; /^user_message()/,/^}/p; /^post_process()/,/^}/p; /^meaning_guard()/,/^}/p
   /^s1_control_line()/,/^}/p; /^format_resets()/,/^}/p; /^command_message()/,/^}/p; /^command_source()/,/^}/p
-  /^word_count()/p; /^log_safe()/p' "$D")"
+  /^word_count()/p; /^log_safe()/p; /^one_line()/p' "$D")"
 eval "$(sed -n "/^FALLBACK_PROMPT=/,/final text\.'\$/p; /^HALLUCINATIONS=/p" "$D")"
 unset WHISPER_STYLE
 eval "$(sed -n '/^WHISPER_STYLE=/p' "$D")"
 DEFAULT_STYLE="$WHISPER_STYLE"
-# transcribe's clean-up of Whisper's output (its lines from "Join lines" to the hallucination check's "fi").
-JOIN="$(sed -n '/# Join lines and trim whitespace/,/^  fi$/p' "$D")"
+# transcribe's clean-up of Whisper's output (its lines from the one_line call to the hallucination check's "fi").
+JOIN="$(sed -n '/^  out="\$(one_line "\$out")"$/,/^  fi$/p' "$D")"
 clean_transcript() {
   local out
   out="$(printf '%s' "$1")" # transcribe has it from $(…)
@@ -37,10 +37,10 @@ clean_transcript() {
   printf '%s' "$out"
 }
 for f in load_dictionary trim vocabulary whisper_prompt system_prompt user_message post_process meaning_guard \
-  s1_control_line format_resets command_message command_source word_count log_safe; do
+  s1_control_line format_resets command_message command_source word_count log_safe one_line; do
   declare -F "$f" >/dev/null || { echo "make-text.sh: $f not found in $D" >&2; exit 1; }
 done
-[[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && "$JOIN" == *HALLUCINATIONS*fi ]] ||
+[[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && "$JOIN" == *one_line*HALLUCINATIONS*fi ]] ||
   { echo "make-text.sh: a constant or transcribe's clean-up wasn't found in $D" >&2; exit 1; }
 
 # The script's variables, as dictate.sh sets them by default (a case's "vars" override them).
