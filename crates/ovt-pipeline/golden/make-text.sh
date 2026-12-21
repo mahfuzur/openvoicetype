@@ -27,6 +27,7 @@ eval "$(sed -n '/^load_dictionary()/,/^}/p; /^trim()/,/^}/p; /^vocabulary()/,/^}
   /^word_count()/p; /^log_safe()/p; /^one_line()/p; /^finish_text()/p; /^snippets()/,/^}/p
   /^screen_block()/,/^}/p' "$D")"
 eval "$(sed -n "/^FALLBACK_PROMPT=/,/final text\.'\$/p; /^HALLUCINATIONS=/p" "$D")"
+eval "$(sed -n '/^MODE_STYLE_MAX=/p' "$D")"
 unset WHISPER_STYLE
 eval "$(sed -n '/^WHISPER_STYLE=/p' "$D")"
 DEFAULT_STYLE="$WHISPER_STYLE"
@@ -43,7 +44,7 @@ for f in load_dictionary trim vocabulary whisper_prompt system_prompt user_messa
   screen_block; do
   declare -F "$f" >/dev/null || { echo "make-text.sh: $f not found in $D" >&2; exit 1; }
 done
-[[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && "$JOIN" == *one_line*HALLUCINATIONS*fi ]] ||
+[[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && -n "${MODE_STYLE_MAX:-}" && "$JOIN" == *one_line*HALLUCINATIONS*fi ]] ||
   { echo "make-text.sh: a constant or transcribe's clean-up wasn't found in $D" >&2; exit 1; }
 
 # The script's variables, as dictate.sh sets them by default (a case's "vars" override them).
@@ -52,7 +53,7 @@ reset_vars() {
   JOB=cleanup MODE=default APP_NAME="" VOCAB="" VTT_VOCAB="" WHISPER_PROMPT=on WHISPER_STYLE="$DEFAULT_STYLE"
   LOG_TEXT=off PROMPTS_DIR="$REPO/prompts" PROMPT_FILE="$WORK/none/prompt.txt"
   DICTIONARY_FILE="$WORK/none/dictionary.txt" COMMAND_FILE="" SNIPPETS_FILE="$WORK/none/snippets.json" SNIPPETS_NOW=""
-  CONTEXT_FILE=""
+  CONTEXT_FILE="" MODE_STYLES_DIR="$WORK/none/modes"
 }
 
 # Runs one case and writes its output to out/<id> and the exit status to out/<id>.status, the way the script's
@@ -114,6 +115,11 @@ perl -MJSON::PP -e '
       push @set, "COMMAND_FILE=" . quote("$dir/command.json");
     }
     push @set, "COMMAND_FILE=" . quote("$dir/missing.json") if $case->{command_missing};
+    if (ref $case->{mode_styles}) { # the styles the user wrote: {"chat": "text"} becomes modes/chat.md
+      mkdir "$dir/modes" or die "$dir/modes: $!";
+      write_file("$dir/modes/$_.md", $case->{mode_styles}{$_}) for sort keys %{ $case->{mode_styles} };
+      push @set, "MODE_STYLES_DIR=" . quote("$dir/modes");
+    }
     if (exists $case->{context}) { # on-screen context: the text of the file, or the object as JSON
       my $context = $case->{context};
       write_file("$dir/context.json", ref $context ? JSON::PP->new->canonical->encode($context) : $context);

@@ -446,6 +446,7 @@ mod tests {
                 prompt_file: dir.join("prompt.txt"),
                 dictionary_file: dir.join("dictionary.txt"),
                 snippets_file: dir.join("snippets.json"),
+                mode_styles_dir: dir.join("modes"),
                 state_dir: dir.join("state"),
                 log_file: dir.join("dictate.log"),
                 s1_model: dir.join("no-s1.gguf"),

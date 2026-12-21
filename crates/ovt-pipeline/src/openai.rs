@@ -218,6 +218,7 @@ pub(crate) mod tests {
             log_file: dir.join("dictate.log"),
             state_dir: dir.join("state"),
             snippets_file: dir.join("snippets.json"),
+            mode_styles_dir: dir.join("modes"),
             ..Config::default()
         }
     }

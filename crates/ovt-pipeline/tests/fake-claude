@@ -5,7 +5,8 @@
 # probe and `auth status` like the real one.
 # FAKE_MODE: ok, limit (a pre-started one answers once it has its message), stream-limit (a limit event, then silence),
 # garbage (stream: not JSON), die (stream: exits without a word), slow (no answer), assistant (stream: an answer but no
-# result), signed-out. FAKE_LOG gets the arguments and the cwd; FAKE_CLAUDE_DUMP gets the message it was given.
+# result), signed-out. FAKE_LOG gets the arguments and the cwd; FAKE_CLAUDE_DUMP gets the message it was given, and
+# FAKE_CLAUDE_SYSTEM a copy of the system prompt it was started with.
 # shellcheck disable=SC2016 # the perl programs are meant to stay unexpanded
 answer='sub answer { my $m = shift;
   return uc $1 if $m =~ /<transcript>\n(.*)\n<\/transcript>/s;
@@ -14,6 +15,10 @@ answer='sub answer { my $m = shift;
   return defined $instruction ? uc(($original // "") . " [$instruction]") : "" }'
 args="$*"
 dump() { [[ -z "${FAKE_CLAUDE_DUMP:-}" ]] || printf '%s\n' "$1" >>"$FAKE_CLAUDE_DUMP"; }
+if [[ -n "${FAKE_CLAUDE_SYSTEM:-}" && "$args" == *"--system-prompt-file "* ]]; then
+  system_file="${args#*--system-prompt-file }"
+  [[ -f "${system_file%% *}" ]] && cat "${system_file%% *}" >"$FAKE_CLAUDE_SYSTEM"
+fi
 [[ -n "${FAKE_LOG:-}" ]] && printf '%s cwd=%s\n' "$args" "$PWD" >>"$FAKE_LOG"
 mode="${FAKE_MODE:-ok}"
 if [[ "$args" == *--help* ]]; then echo "--safe-mode --disable-slash-commands"; exit 0; fi

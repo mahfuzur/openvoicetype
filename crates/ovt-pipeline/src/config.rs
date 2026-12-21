@@ -66,6 +66,9 @@ pub struct Config {
     pub prompts_dir: PathBuf,
     /// `PROMPT_FILE`: the user's own system prompt, used instead of system.md when it exists.
     pub prompt_file: PathBuf,
+    /// `MODE_STYLES_DIR` (`VTT_MODE_STYLES_DIR`): the user's own style for a mode, `<mode>.md`, used in place of
+    /// `prompts/modes/<mode>.md`.
+    pub mode_styles_dir: PathBuf,
     pub dictionary_file: PathBuf,
     /// `SNIPPETS_FILE` (`VTT_SNIPPETS_FILE`): the saved texts a spoken trigger inserts, as JSON.
     pub snippets_file: PathBuf,
@@ -126,6 +129,7 @@ impl Default for Config {
             whisper_style: WHISPER_STYLE.into(),
             prompts_dir: default_prompts_dir(),
             prompt_file: config_dir.join("prompt.txt"),
+            mode_styles_dir: config_dir.join("modes"),
             dictionary_file: config_dir.join("dictionary.txt"),
             snippets_file: config_dir.join("snippets.json"),
             snippets_now: String::new(),
@@ -253,6 +257,9 @@ impl Config {
         if let Some(v) = var("PROMPT_FILE") {
             c.prompt_file = v.into();
         }
+        if let Some(v) = both("MODE_STYLES_DIR") {
+            c.mode_styles_dir = v.into();
+        }
         if let Some(v) = var("DICTIONARY_FILE") {
             c.dictionary_file = v.into();
         }
@@ -311,6 +318,7 @@ mod tests {
             ("VTT_LOG_TEXT", "on"),
             ("FALLBACK_ENGINE", "s1"),
             ("VTT_SNIPPETS_FILE", "/tmp/app-snippets.json"),
+            ("MODE_STYLES_DIR", "/tmp/styles"),
             ("SNIPPETS_FILE", "/tmp/user-snippets.json"),
             ("SNIPPETS_NOW", "1790000000"),
             ("TZ", "UTC"),
@@ -323,12 +331,14 @@ mod tests {
         assert_eq!(c.online_engine(), "openai");
         assert_eq!((c.fallback_engine.as_str(), c.speech_engine.as_str()), ("s1", "apple"));
         assert_eq!(c.snippets_file, PathBuf::from("/tmp/app-snippets.json"));
+        assert_eq!(c.mode_styles_dir, PathBuf::from("/tmp/styles"));
         assert_eq!((c.snippets_now.as_str(), c.utc), ("1790000000", true));
         let d = Config::from_vars(|name| (name == "VTT_MODE" || name == "WHISPER_STYLE").then(String::new));
         assert_eq!((d.mode.as_str(), d.claude_model.as_str(), d.s1_port), ("default", "haiku", 8178));
         assert_eq!(d.whisper_style, WHISPER_STYLE, "an empty variable is unset");
         assert_eq!((d.fallback_engine.as_str(), d.speech_engine.as_str()), ("auto", "whisper"));
         assert!(d.snippets_file.ends_with("voice-to-text/snippets.json") && d.snippets_now.is_empty() && !d.utc);
+        assert!(d.mode_styles_dir.ends_with("voice-to-text/modes"));
         assert_eq!(Config { job: Job::Command, ..d }.online_engine(), "claude");
     }
 }

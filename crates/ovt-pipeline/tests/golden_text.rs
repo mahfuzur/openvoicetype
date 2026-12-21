@@ -38,6 +38,13 @@ fn config(case: &Value, dir: &Path) -> Config {
     if !case["command"].is_null() || case["command_missing"] == json!(true) {
         vars.insert("VTT_COMMAND_FILE".into(), command_file.to_string_lossy().into());
     }
+    // The user's own mode styles: {"chat": "text"} becomes modes/chat.md (none: an empty folder, never the user's own).
+    let styles = dir.join("modes");
+    for (mode, text) in case["mode_styles"].as_object().into_iter().flatten() {
+        std::fs::create_dir_all(&styles).unwrap();
+        std::fs::write(styles.join(format!("{mode}.md")), text.as_str().expect("string")).unwrap();
+    }
+    vars.insert("VTT_MODE_STYLES_DIR".into(), styles.to_string_lossy().into());
     // On-screen context: the app's file, as text or as JSON.
     let context_file = dir.join("context.json");
     match &case["context"] {
