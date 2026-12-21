@@ -100,7 +100,8 @@ tools build the app without them.
 ## Using it
 
 **⌃⌥Space** starts and stops (or hold it while you speak), **Esc** cancels, **⌃⌥⇧Space** is Command Mode, and **⌃⌥Z**
-swaps the last paste. Everything else is in **Settings** (⌘, from the menu-bar icon). Modes, the dictionary, cleanup engines, the command line and
+swaps the last paste. **Open OpenVoiceType** in the menu-bar menu shows how much you've dictated and your recent dictations.
+Everything else is in **Settings** (⌘, from the menu-bar icon). Modes, the dictionary, cleanup engines, the command line and
 troubleshooting are in the **[Guide](docs/GUIDE.md)**.
 
 ## How well it works
@@ -151,6 +152,7 @@ default.
   and ignores an exported `ANTHROPIC_API_KEY`, so nothing quietly bills the API.
 - **Logs** keep timings and outcomes, not your words (unless you turn that on for debugging). They're private to you and
   capped at about 2 MB. **Recent Dictations** lives in memory only.
+- **Usage counts** (words and dictations per day, for the Home window) are numbers only, in a file on your Mac.
 - **Update check:** once a day the app asks GitHub for the latest release. It can be turned off in Settings → About.
 
 ## Contributing

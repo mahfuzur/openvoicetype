@@ -1,9 +1,11 @@
+import Combine
 import Foundation
 
 /// The last 10 dictations, **in memory only** (never written to disk, gone when the app quits): Whisper's text next to
 /// the cleaned text, for the Recent Dictations menu and for swapping the last paste between the two (⌃⌥Z).
-final class DictationHistory {
-    struct Entry {
+final class DictationHistory: ObservableObject {
+    struct Entry: Identifiable {
+        let id = UUID()
         let date: Date
         let appName: String
         let mode: DictationMode
@@ -29,7 +31,7 @@ final class DictationHistory {
         }
     }
 
-    private(set) var entries: [Entry] = []
+    @Published private(set) var entries: [Entry] = []
 
     var last: Entry? { entries.first }
 

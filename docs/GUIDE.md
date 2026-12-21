@@ -14,6 +14,7 @@ configuration, how it works, and troubleshooting.
 | Command Mode | **⌃⌥⇧Space**: select text, press it, say how to change it (see [Command Mode](#command-mode)) |
 | Swap the last paste | **⌃⌥Z**: undoes the paste and puts Whisper's own text there instead, or back to the cleaned text |
 | Copy an earlier dictation | Menu → **Recent Dictations** (the last 10, kept in memory only) or **Copy Last** |
+| See how much you've dictated, and your recent dictations | Menu → **Open OpenVoiceType** (⌘O) |
 | Change settings | Menu → **Settings…** (⌘,) |
 
 - **Where the text goes.** It goes to the app and window you started dictating in. If you switch apps or windows (or Slack
@@ -150,6 +151,8 @@ hotkey ─► note where the text should go (app, window, mode)
 - **Dictated text isn't logged** unless you turn on **Settings → About → Keep dictated text in the log** (or set
   `LOG_TEXT=on`). With it off, text an older version logged is removed.
 - The logs rotate at 1 MB (one previous file is kept), and only you can read them.
+- The Home window's numbers (words, dictations and seconds spoken per day) are in
+  `~/Library/Application Support/OpenVoiceType/stats.json`. It holds no text; delete it to start the counts again.
 
 ## Troubleshooting
 

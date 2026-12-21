@@ -23,6 +23,8 @@ final class Dictation {
         var prestarted = false
         /// The speech engine: whisper, apple (live), or file (Apple's selected; `transcribe` chose for the WAV).
         var speechEngine = "whisper"
+        /// How long the recording ran, for the usage counts.
+        var speechSeconds = 0.0
     }
 
     /// What `refine` reported (its VTT_RESULT_FILE): the engine that cleaned up, why the online engine failed, and the
@@ -127,6 +129,7 @@ final class Dictation {
     /// Where the text goes, fixed when recording starts.
     private var startContext: DictationContext?
     private var startTarget: PasteTarget?
+    private var recordingStartedAt: Date?
 
     init(scriptURL: URL) {
         self.scriptURL = scriptURL
@@ -167,6 +170,7 @@ final class Dictation {
         recorder.start(to: recordingURL, deviceUID: settings.inputDeviceUID, onReady: { [weak self] in
             guard let self, self.state == .starting else { return }
             self.state = .recording
+            self.recordingStartedAt = Date()
             self.maxDurationTimer = Timer.scheduledTimer(withTimeInterval: self.maxDuration, repeats: false) { [weak self] _ in
                 self?.stop()
             }
@@ -219,6 +223,7 @@ final class Dictation {
         let context = startContext ?? DictationContext.current(override: nil)
         let target = startTarget ?? PasteTarget.capture()
         var timing = Timing(stoppedAt: Date())
+        timing.speechSeconds = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
         state = .transcribing
         recorder.onPCM = nil
         if let stream = speechStream {
@@ -262,7 +267,7 @@ final class Dictation {
 
         // Always run `refine`: with cleanup off or in Raw mode it skips the model but still applies
         // the dictionary replacements and output filter. The on-device engines (S1-mini, Apple's) skip code mode.
-        let usesCleanup = settings.refine && context.mode != .raw
+        let usesCleanup = settings.cleanupActive && context.mode != .raw
             && !(settings.usesOnDeviceCleanup && context.mode == .code)
         if usesCleanup { state = .polishing }
 
@@ -321,6 +326,7 @@ final class Dictation {
             let problem = details.flatMap { Self.problemDescription($0) }
             let engine: String = switch status {
             case 0 where !self.settings.refine: "No cleanup (turned off)"
+            case 0 where !self.settings.cleanupActive: "No cleanup (Claude and the API need Pro; download S1-mini to clean up on this Mac)"
             case 0: Self.engineName(details?.engine ?? "", settings: self.settings)
             case 4: Self.engineName(details?.engine ?? "s1", settings: self.settings)
                 + (problem.map { " (\($0))" } ?? " (the online engine was unavailable)")
@@ -476,7 +482,7 @@ final class Dictation {
             prestartedRefine = launch(["command"], extraEnv: Self.contextEnv(context))
             return
         }
-        guard settings.refine, context.mode != .raw,
+        guard settings.cleanupActive, context.mode != .raw,
               let run = launch(["refine"], extraEnv: Self.contextEnv(context)) else { return }
         prestartedRefine = run
     }
@@ -505,9 +511,10 @@ final class Dictation {
     private func environment(_ extra: [String: String] = [:]) -> [String: String] {
         var env = ProcessInfo.processInfo.environment.merging(extra) { _, new in new }
         env["VTT_QUIET"] = "on"
-        env["VTT_REFINE"] = settings.refine ? "on" : "off"
+        let cleanup = settings.effectiveCleanupEngine
+        env["VTT_REFINE"] = settings.cleanupActive ? "on" : "off"
         env["VTT_CLAUDE_MODEL"] = settings.claudeModel
-        env["VTT_CLEANUP"] = settings.cleanupEngine
+        env["VTT_CLEANUP"] = cleanup == "none" ? settings.cleanupEngine : cleanup
         env["VTT_S1_FALLBACK"] = settings.s1Fallback ? "on" : "off"
         env["VTT_LOG_TEXT"] = settings.logText ? "on" : "off"
         env["VTT_OPENAI_BASE_URL"] = settings.openaiBaseURL.trimmingCharacters(in: .whitespaces)
@@ -547,7 +554,7 @@ final class Dictation {
                 files.append(command)
                 commandURL = command
             }
-            let engine = args.first == "command" ? settings.commandEngine : settings.cleanupEngine
+            let engine = args.first == "command" ? settings.commandEngine : settings.effectiveCleanupEngine
             if engine == "openai", let key = APIKeychain.key(for: settings.openaiBaseURL),
                let keyFile = Self.privateFile(named: "key-\(UUID().uuidString)", contents: key) {
                 env["VTT_OPENAI_KEY_FILE"] = keyFile.path

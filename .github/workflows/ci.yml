@@ -24,6 +24,10 @@ jobs:
       - name: Test the dictate.sh contract
         run: scripts/test-dictate.sh
 
+      # The licence client over real HTTP, against scripts/testdata/fake-polar (docs/plans/M8-paid-release.md).
+      - name: Test the licence client
+        run: scripts/test-license.sh
+
       # The bundled whisper.cpp and llama.cpp builds take a few minutes; they only change with build-deps.sh.
       - name: Cache the bundled helpers
         uses: actions/cache@v4
@@ -37,10 +41,27 @@ jobs:
           ./scripts/build-app.sh
           otool -L app/build/VoiceToText.app/Contents/Helpers/* | grep -v -E '^\S|/usr/lib/|/System/' && exit 1 || true
 
+      # Key codes, the paste target, refine's result file, Command Mode's planner, the licence states and the usage
+      # counts: one OK or FAIL line per check. The app quits by itself; the alarm only stops a hang.
+      - name: Run the logic self-test
+        run: |
+          perl -e 'alarm 120; exec @ARGV' app/build/VoiceToText.app/Contents/MacOS/VoiceToText \
+            --logic-selftest "$RUNNER_TEMP/logic.txt" || echo "::warning::the self-test didn't exit cleanly"
+          cat "$RUNNER_TEMP/logic.txt"
+          # The keyboard layout, the frontmost app and the Keychain belong to the runner, not to the code under test:
+          # a failure there is shown as a warning. Any other failure fails the job.
+          machine='layout key|paste target|keychain round trip'
+          grep '^FAIL' "$RUNNER_TEMP/logic.txt" | grep -E "$machine" | sed 's/^/::warning::/' || true
+          if grep '^FAIL' "$RUNNER_TEMP/logic.txt" | grep -vE "$machine"; then exit 1; fi
+          # A report cut short (a crash) has no FAIL line either.
+          test "$(grep -c '^OK' "$RUNNER_TEMP/logic.txt")" -ge 25
+
       - name: Render overlay snapshots
         run: |
-          app/build/VoiceToText.app/Contents/MacOS/VoiceToText --overlay-snapshots "$RUNNER_TEMP/snapshots" &
-          sleep 20; ls "$RUNNER_TEMP/snapshots"
+          perl -e 'alarm 120; exec @ARGV' app/build/VoiceToText.app/Contents/MacOS/VoiceToText \
+            --overlay-snapshots "$RUNNER_TEMP/snapshots" || echo "::warning::the snapshot run didn't exit cleanly"
+          ls "$RUNNER_TEMP/snapshots"
+          test "$(find "$RUNNER_TEMP/snapshots" -name '*.png' | wc -l)" -ge 14
 
       - uses: actions/upload-artifact@v4
         with:
