@@ -65,9 +65,24 @@ final class AppSettings: ObservableObject {
     /// Dictated text in the log, for debugging. Off by default: the log keeps timings and outcomes only.
     @Published var logText: Bool { didSet { defaults.set(logText, forKey: "logText") } }
 
-    var usesS1: Bool { refine && cleanupEngine == "s1" }
-    var usesAPI: Bool { refine && cleanupEngine == "openai" }
-    var usesApple: Bool { refine && cleanupEngine == "apple" }
+    /// The cleanup engine dictation uses now. It's the chosen one, except that Claude and the API need Pro: once the
+    /// trial is over without a licence, cleanup runs on this Mac instead (Apple's model, else S1-mini), or not at all
+    /// ("none") when neither is there. The choice itself is kept, so a licence brings it straight back.
+    var effectiveCleanupEngine: String {
+        guard cleanupEngine == "claude" || cleanupEngine == "openai", !LicenseManager.shared.isUnlocked(.aiCleanup) else {
+            return cleanupEngine
+        }
+        if AppleEngines.shared.modelAvailable { return "apple" }
+        return ModelCatalog.s1Mini.isInstalled ? "s1" : "none"
+    }
+    /// A model cleans the text up (the setting is on and there's an engine to do it).
+    var cleanupActive: Bool { refine && effectiveCleanupEngine != "none" }
+    /// Claude or the API is chosen, but it needs Pro and Pro is locked.
+    var cleanupNeedsPro: Bool { refine && effectiveCleanupEngine != cleanupEngine }
+
+    var usesS1: Bool { refine && effectiveCleanupEngine == "s1" }
+    var usesAPI: Bool { refine && effectiveCleanupEngine == "openai" }
+    var usesApple: Bool { refine && effectiveCleanupEngine == "apple" }
     /// Cleanup on this Mac (S1-mini or Apple's model): no network, and no code style, so code mode keeps the raw text.
     var usesOnDeviceCleanup: Bool { usesS1 || usesApple }
 

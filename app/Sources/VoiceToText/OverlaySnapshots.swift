@@ -89,7 +89,7 @@ enum SettingsSnapshots {
             ("settings-5-modes", AnyView(ModesPane()), CGSize(width: 600, height: 500)),
             ("settings-6-about", AnyView(AboutPane(actions: actions)), CGSize(width: 600, height: 600)),
             ("setup", AnyView(SetupView(actions: actions, lastResult: lastResult, close: {})), CGSize(width: 620, height: 760)),
-        ]
+        ] + mainWindowViews(actions: actions)
         var remaining = views[...]
         func next() {
             guard let (name, view, size) = remaining.popFirst() else { return done() }
@@ -110,5 +110,55 @@ enum SettingsSnapshots {
             }
         }
         next()
+    }
+
+    /// The main window in each state worth looking at: a used app on its trial, the empty first day, and the licence
+    /// pane for a trial, an ended trial and a licence. Sample numbers and text, never the real ones.
+    private static func mainWindowViews(actions: AppActions) -> [(String, AnyView, CGSize)] {
+        let store = LicenseConfig(organizationID: "00000000-0000-4000-8000-000000000000",
+                                  storeURL: URL(string: "https://example.com/buy")!,
+                                  portalURL: URL(string: "https://example.com/portal"),
+                                  apiBase: URL(string: "https://example.invalid")!, price: "$29")
+        func license(_ values: [String: String], daysAgo: Int = 0) -> LicenseManager {
+            var values = values
+            values["firstSeen"] = String(Int(Date().addingTimeInterval(-Double(daysAgo) * 86_400).timeIntervalSince1970))
+            return LicenseManager(config: store, store: MemoryLicenseStore(values))
+        }
+        let calendar = Calendar.current
+        var days: [String: UsageStats.Day] = [:]
+        let sample = [420, 0, 310, 980, 640, 0, 0, 1210, 760, 540, 890, 0, 1320, 470, 700, 250, 930, 610]
+        for (back, words) in sample.enumerated() where words > 0 {
+            let day = calendar.date(byAdding: .day, value: -back, to: Date())!
+            let parts = calendar.dateComponents([.year, .month, .day], from: day)
+            days[String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)] =
+                UsageStats.Day(dictations: max(1, words / 45), words: words, seconds: Double(words) / 2.4)
+        }
+        let used = UsageStats(url: nil, days: days)
+        let history = DictationHistory()
+        let target = PasteTarget.capture()
+        history.add(.init(date: Date().addingTimeInterval(-900), appName: "Mail", mode: .email,
+                          raw: "hi sarah um the launch moved to thursday at 3 pm can you tell the design team",
+                          cleaned: "Hi Sarah,\n\nThe launch has moved to Thursday at 3 PM. Can you tell the design team?",
+                          guardReason: nil, target: target, wasPasted: true, showingRaw: false))
+        history.add(.init(date: Date().addingTimeInterval(-120), appName: "Slack", mode: .chat,
+                          raw: "ok so the build is green again i reverted the cache change",
+                          cleaned: "The build is green again, I reverted the cache change",
+                          guardReason: nil, target: target, wasPasted: true, showingRaw: false))
+        func main(_ section: MainSection, _ license: LicenseManager, stats: UsageStats = used,
+                  history: DictationHistory = history) -> AnyView {
+            let navigation = MainNavigation()
+            navigation.section = section
+            return AnyView(MainView(navigation: navigation, actions: actions, history: history, stats: stats, license: license))
+        }
+        let size = CGSize(width: 900, height: 720)
+        return [
+            ("main-1-home", main(.home, license([:], daysAgo: 5)), size),
+            ("main-1b-home-empty", main(.home, license([:]), stats: UsageStats(url: nil, days: [:]), history: DictationHistory()), size),
+            ("main-2-history", main(.history, license([:], daysAgo: 5)), size),
+            ("main-3-dictionary", main(.dictionary, license([:], daysAgo: 5)), size),
+            ("main-4-license-trial", main(.license, license([:], daysAgo: 5)), size),
+            ("main-5-license-free", main(.license, license([:], daysAgo: 30)), size),
+            ("main-6-license-pro", main(.license, license(["key": "OVT-SAMPLE", "activation": "a", "displayKey": "****-7F3A"])), size),
+        ]
     }
 }

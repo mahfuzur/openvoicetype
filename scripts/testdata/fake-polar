@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""A stand-in for Polar's licence-key endpoints, for scripts/test-license.sh.
+
+  fake-polar <port-file>     listens on 127.0.0.1 (a free port, written to <port-file>) until killed
+
+It answers POST /v1/customer-portal/license-keys/{activate,validate,deactivate} for the organization "org-1":
+the key GOOD activates (activation act-123), FULL is at its device limit (403), anything else isn't found (404).
+It is strict about what the app may send: a request with an Authorization header, another content type, or a field
+the endpoint doesn't take is answered 400, which the client reports as a failure.
+"""
+import json
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PREFIX = "/v1/customer-portal/license-keys/"
+FIELDS = {
+    "activate": {"key", "organization_id", "label"},
+    "validate": {"key", "organization_id", "activation_id"},
+    "deactivate": {"key", "organization_id", "activation_id"},
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, body=None):
+        data = json.dumps(body).encode() if body is not None else b""
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        except ValueError:
+            return self.answer(400, {"error": "BadRequest", "detail": "not JSON"})
+        action = self.path[len(PREFIX):] if self.path.startswith(PREFIX) else ""
+        if action not in FIELDS:
+            return self.answer(404, {"error": "ResourceNotFound", "detail": "no such endpoint"})
+        if self.headers.get("Authorization") is not None:
+            return self.answer(400, {"error": "BadRequest", "detail": "these endpoints take no token"})
+        if self.headers.get("Content-Type") != "application/json" or set(body) != FIELDS[action]:
+            return self.answer(400, {"error": "BadRequest", "detail": "unexpected fields: %s" % sorted(body)})
+        if body["organization_id"] != "org-1":
+            return self.answer(422, {"detail": [{"loc": ["body", "organization_id"], "msg": "unknown", "type": "value_error"}]})
+
+        key = body["key"]
+        active = key == "GOOD" and body.get("activation_id") == "act-123"
+        if action == "activate":
+            if key == "GOOD":
+                return self.answer(200, {"id": "act-123", "label": body["label"],
+                                         "license_key": {"display_key": "****-GOOD", "status": "granted"}})
+            if key == "FULL":
+                return self.answer(403, {"error": "NotPermitted", "detail": "License key activation limit already reached"})
+            return self.answer(404, {"error": "ResourceNotFound", "detail": "Not found"})
+        if action == "validate":
+            return self.answer(200, {"status": "granted"}) if active else self.answer(404, {"error": "ResourceNotFound", "detail": "Not found"})
+        return self.answer(204) if active else self.answer(404, {"error": "ResourceNotFound", "detail": "Not found"})
+
+
+server = HTTPServer(("127.0.0.1", 0), Handler)
+with open(sys.argv[1], "w") as port_file:
+    port_file.write(str(server.server_address[1]))
+server.serve_forever()

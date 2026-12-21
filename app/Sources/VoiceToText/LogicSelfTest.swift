@@ -99,6 +99,102 @@ enum LogicSelfTest {
             && payload?["original"] as? String == "hey can u send it"
             && payload?["current"] as? String == "Could you please send it?"
             && (payload?["turns"] as? [[String: String]])?.first?["instruction"] == "make it formal")
+        licenseChecks { name, passed, detail in check(name, passed, detail) }
         return lines
+    }
+
+    /// A licence service that answers from a script, so the state machine is checked without a network.
+    private final class ScriptedLicenseAPI: LicenseAPI {
+        var activation: Result<LicenseActivation, LicenseError> = .failure(.notFound)
+        var validation: Result<Void, LicenseError> = .success(())
+        var deactivation: Result<Void, LicenseError> = .success(())
+        var validations = 0
+        func activate(key: String, label: String, completion: @escaping (Result<LicenseActivation, LicenseError>) -> Void) {
+            completion(activation)
+        }
+        func validate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
+            validations += 1
+            completion(validation)
+        }
+        func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
+            completion(deactivation)
+        }
+    }
+
+    private static func licenseChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool) { report(name, passed, "") }
+        let store = LicenseConfig(organizationID: "org", storeURL: URL(string: "https://example.com/buy")!, portalURL: nil,
+                                  apiBase: URL(string: "https://example.invalid")!, price: "$29")
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let day = 86_400.0
+
+        check("license: no store is a community build",
+              LicenseManager(config: nil, store: MemoryLicenseStore()).state == .community
+              && LicenseManager(config: nil, store: MemoryLicenseStore()).isUnlocked(.commandMode))
+        check("license: an install from before the paid release keeps everything",
+              LicenseManager(config: store, store: MemoryLicenseStore(), existingInstall: true).state == .earlyAdopter)
+
+        let memory = MemoryLicenseStore()
+        let api = ScriptedLicenseAPI()
+        let manager = LicenseManager(config: store, store: memory, api: api, now: { clock })
+        check("license: a new install starts the trial", manager.state == .trial(daysLeft: LicenseConfig.trialDays)
+            && manager.isUnlocked(.aiCleanup))
+        clock += 13.5 * day
+        manager.refresh()
+        check("license: the trial's last day", manager.state == .trial(daysLeft: 1))
+        clock -= 60 * day
+        manager.refresh()
+        check("license: a clock set back doesn't lengthen the trial", manager.state == .trial(daysLeft: LicenseConfig.trialDays))
+        clock += 60 * day + day
+        manager.refresh()
+        check("license: after the trial the Pro features lock", manager.state == .free && !manager.isUnlocked(.commandMode)
+            && !manager.isUnlocked(.aiCleanup))
+        check("license: a relaunch doesn't restart the trial",
+              LicenseManager(config: store, store: memory, api: api, existingInstall: true, now: { clock }).state == .free)
+
+        manager.activate("  WRONG-KEY ")
+        check("license: a wrong key changes nothing", manager.state == .free && manager.notice?.isError == true)
+        api.activation = .failure(.refused("License key activation limit already reached"))
+        manager.activate("OVT-KEY")
+        check("license: a key at its device limit says so", manager.state == .free
+            && manager.notice?.text.contains("device limit") == true)
+        api.activation = .failure(.unavailable("offline"))
+        manager.activate("OVT-KEY")
+        check("license: an unreachable service changes nothing", manager.state == .free && manager.notice?.isError == true)
+        api.activation = .success(LicenseActivation(id: "act-1", displayKey: "****-KEY1"))
+        manager.activate("OVT-KEY")
+        check("license: a good key activates", manager.state == .licensed(displayKey: "****-KEY1")
+            && manager.isUnlocked(.commandMode) && memory.string("key") == "OVT-KEY" && memory.string("activation") == "act-1")
+
+        manager.revalidateIfDue()
+        check("license: not checked again within a week", api.validations == 0)
+        clock += 8 * day
+        api.validation = .failure(.unavailable("offline"))
+        manager.revalidateIfDue()
+        check("license: offline never removes a licence", api.validations == 1 && manager.state == .licensed(displayKey: "****-KEY1"))
+        api.validation = .failure(.notFound)
+        manager.revalidateIfDue()
+        check("license: a refunded key is removed", manager.state == .free && memory.string("key") == nil)
+
+        api.activation = .success(LicenseActivation(id: "act-2", displayKey: "****-KEY1"))
+        manager.activate("OVT-KEY")
+        api.deactivation = .failure(.unavailable("offline"))
+        manager.deactivate()
+        check("license: removing the key works offline too", manager.state == .free && memory.string("activation") == nil
+            && manager.notice?.isError == true)
+
+        // Usage counts: numbers only, by day.
+        var today = Date(timeIntervalSince1970: 1_800_000_000)
+        let stats = UsageStats(url: nil, days: [:], now: { today })
+        stats.record(text: "one two three four", speechSeconds: 2)
+        stats.record(text: "   ", speechSeconds: 5)
+        today += day
+        stats.record(text: "five six", speechSeconds: 1)
+        check("stats: words, dictations and the streak", stats.totalWords == 6 && stats.totalDictations == 2 && stats.streak == 2
+            && stats.recentDays(3).map(\.words) == [0, 4, 2])
+        today += 2 * day
+        check("stats: a missed day ends the streak", stats.streak == 0)
+        check("stats: time saved", abs(stats.minutesSaved - (6.0 / 40 - 3.0 / 60)) < 0.0001
+            && UsageStats.duration(minutes: 200) == "3 h 20 min")
     }
 }

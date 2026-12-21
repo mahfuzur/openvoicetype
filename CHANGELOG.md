@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+**A main window.** The menu-bar icon is still the quick way in; **Open OpenVoiceType** (⌘O in its menu) now opens a
+window to look around in.
+
+- **Home:** how much you've dictated (words, time saved against typing, dictations, your streak), a chart of the last
+  14 days, how speech and cleanup are set up, and your last dictation. The counts are numbers only, in `stats.json` in
+  the app's data folder; your words are never stored.
+- **History:** the last 10 dictations with Copy and Copy Whisper's Text. Still in memory only.
+- **Dictionary** and **Modes**, the same as in Settings.
+- ⌘V, ⌘C, ⌘X, ⌘A, ⌘Z and ⌘W now work in the app's windows (pasting an API key needed a right-click before).
+
+**Groundwork for a paid release** ([plan](docs/plans/M8-paid-release.md)). Nothing changes in a build from source or in
+today's downloads: this only switches on in a build made with a store (`OVT_POLAR_ORG`, `OVT_STORE_URL`).
+
+- Such a build has a 14-day trial with everything, then Claude/API cleanup and Command Mode need a one-time licence.
+  Dictation, cleanup on this Mac, the dictionary, modes and history stay free, and nothing is added to dictated text.
+- A licence key is activated in the window's **Pro** pane and kept in the Keychain. Activating sends the key and the Mac's
+  name to Polar; nothing about dictations is ever sent. Being offline never removes a licence.
+- An install from before the paid release keeps everything.
+
 **Models are saved in the app's own folder.** Downloaded models were saved in shared folders (`~/.local/share/whisper` and
 `~/.local/share/s1-mini`) that other tools use too. They now go in a folder named after the app:
 
