@@ -1,16 +1,16 @@
 //! The text side of `dictate.sh`: the dictionary, the vocabulary, the prompts and user messages, post-processing, the
-//! meaning guard and small helpers. No I/O except reading the prompt, dictionary and command files. Held equal to the
-//! script by `golden/text.json` (see `golden/make-text.sh`).
+//! snippets, the meaning guard and small helpers. No I/O except reading the prompt, dictionary, snippets and command
+//! files. Held equal to the script by `golden/text.json` (see `golden/make-text.sh`).
 //!
 //! The script's perl runs with `-CSD` or decodes its input, so `\w`, `\s`, `\d` and `\b` are Unicode-aware there as
 //! they are in `fancy_regex`. The shell parts (`trim`, `wc -w`, `sed`'s `[[:space:]]`) are taken in the C locale (the
 //! apps start the script without `LANG`): ASCII whitespace only.
 
 use crate::config::{Config, Job};
-use chrono::{DateTime, Datelike, TimeZone, Timelike};
+use chrono::{DateTime, Datelike, NaiveDateTime, TimeZone, Timelike, Utc};
 use fancy_regex::{Captures, Regex};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -184,7 +184,9 @@ pub fn system_prompt(config: &Config) -> String {
     prompt
 }
 
-/// `user_message` (a dictation): the context line, the vocabulary, the transcript. Command Mode: `command_message`.
+/// `user_message` (a dictation): the context line, the vocabulary, a `<keep>` line for each snippet trigger in the
+/// transcript (the model keeps them word for word, and `finish_text` puts the text in), then the transcript. Command
+/// Mode: `command_message`.
 /// It ends with a newline (the one-shot call pipes it as it is; the others take it through `$(…)`).
 pub fn user_message(config: &Config, dictionary: &Dictionary, raw: &str) -> String {
     if config.job == Job::Command {
@@ -195,8 +197,195 @@ pub fn user_message(config: &Config, dictionary: &Dictionary, raw: &str) -> Stri
     if !vocab.is_empty() {
         message.push_str(&format!("<vocabulary>{vocab}</vocabulary>\n"));
     }
+    let found = Snippets::load(config).found(raw);
+    if !found.is_empty() {
+        // The script prints one trigger per line and reads the lines back: a trigger said across a line break
+        // makes two tags.
+        let kept = captured(found.iter().map(|trigger| format!("{trigger}\n")).collect());
+        for line in kept.split('\n') {
+            message.push_str(&format!("<keep>{line}</keep>\n"));
+        }
+    }
     message.push_str(&format!("<transcript>\n{raw}\n</transcript>\n"));
     message
+}
+
+/// `snippets`: the saved texts of `SNIPPETS_FILE`, a JSON list of `{"trigger", "text"}`. A trigger is what's said (up
+/// to 60 characters), the text what gets typed (up to 4,000). Triggers match whole words in any case, the longest
+/// first, all in one pass, so a snippet's own text is never searched. An unreadable or broken file has no snippets.
+pub struct Snippets {
+    /// The text by normalized trigger (`norm`); the first of two equal triggers wins.
+    bodies: HashMap<String, String>,
+    /// Any trigger, as the first group, and the sentence's `.`, `!` or `?` after it, if any, as the second. None
+    /// without snippets. Built when it's first needed (a whole-dictation match doesn't need it).
+    trigger: OnceLock<Option<Regex>>,
+    now: NaiveDateTime,
+}
+
+/// The snippets program's `norm`: lower case, typographic apostrophes straightened, and only letters, digits and
+/// apostrophes kept, with single spaces between the words.
+fn snippet_norm(text: &str) -> String {
+    let text = lowercase(text).replace(['\u{2018}', '\u{2019}'], "'");
+    let text = replace_all(re!(r"[^\p{L}\p{N}']+"), &text, " ");
+    let text = text.strip_prefix(' ').unwrap_or(&text);
+    text.strip_suffix(' ').unwrap_or(text).to_string()
+}
+
+/// A trigger or text as the perl takes it from the JSON: a string or a number; null or missing is ""; an array, an
+/// object or a boolean (a reference in perl) skips the item (None).
+fn snippet_field(value: Option<&Value>) -> Option<String> {
+    match value {
+        None | Some(Value::Null) => Some(String::new()),
+        Some(Value::Bool(_) | Value::Array(_) | Value::Object(_)) => None,
+        scalar => perl_scalar(scalar),
+    }
+}
+
+/// `localtime(SNIPPETS_NOW or time)`: the wall clock for `{date}` and `{time}`.
+fn snippet_clock(config: &Config) -> NaiveDateTime {
+    let seconds = if config.snippets_now.is_empty() {
+        Utc::now().timestamp()
+    } else {
+        // perl's number of a string: its leading number, else 0.
+        let number = re!(r"^\s*[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?").find(&config.snippets_now).ok().flatten();
+        number.and_then(|n| n.as_str().trim().parse::<f64>().ok()).unwrap_or(0.0) as i64
+    };
+    let time = DateTime::from_timestamp(seconds, 0).unwrap_or_default();
+    if config.utc {
+        time.naive_utc()
+    } else {
+        time.with_timezone(&chrono::Local).naive_local()
+    }
+}
+
+impl Snippets {
+    /// The snippets of `config.snippets_file`, read when they're needed, as the script reads them.
+    pub fn load(config: &Config) -> Snippets {
+        Self::parse(&std::fs::read(&config.snippets_file).unwrap_or_default(), snippet_clock(config))
+    }
+
+    pub fn parse(json: &[u8], now: NaiveDateTime) -> Snippets {
+        let mut bodies = HashMap::new();
+        let list = serde_json::from_slice::<Value>(json).ok();
+        for item in list.as_ref().and_then(Value::as_array).into_iter().flatten() {
+            let Value::Object(item) = item else { continue };
+            let (Some(trigger), Some(body)) = (snippet_field(item.get("trigger")), snippet_field(item.get("text")))
+            else {
+                continue;
+            };
+            let key = snippet_norm(&trigger);
+            let blank = !is_match(re!(r"\S"), &body);
+            if key.is_empty() || trigger.chars().count() > 60 || blank || body.chars().count() > 4000 {
+                continue;
+            }
+            bodies.entry(key).or_insert(body);
+        }
+        Snippets { bodies, trigger: OnceLock::new(), now }
+    }
+
+    fn trigger(&self) -> Option<&Regex> {
+        let build = || {
+            // Longest first; between a trigger's words anything that is not a letter or digit may stand ("my, address").
+            let mut keys: Vec<&String> = self.bodies.keys().collect();
+            keys.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()).then_with(|| a.cmp(b)));
+            let patterns: Vec<String> = keys
+                .iter()
+                .map(|key| {
+                    let words: Vec<String> = key
+                        .split(' ')
+                        .map(|word| fancy_regex::escape(word).replace('\'', r"['\x{2018}\x{2019}]"))
+                        .collect();
+                    words.join(r"[^\p{L}\p{N}]+")
+                })
+                .collect();
+            if patterns.is_empty() {
+                return None;
+            }
+            Regex::new(&format!(r"(?i)(?<![\p{{L}}\p{{N}}])({})(?![\p{{L}}\p{{N}}])([.!?]?)", patterns.join("|"))).ok()
+        };
+        self.trigger.get_or_init(build).as_ref()
+    }
+
+    /// The text of the snippet whose trigger this is, with `{date}`, `{date:iso}`, `{time}`, `{time:24}`, `{day}`,
+    /// `{month}`, `{year}` and `{weekday}` filled in (English names: the apps run the script in the C locale).
+    fn expand(&self, key: &str) -> String {
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+        let Some(body) = self.bodies.get(key) else { return String::new() };
+        let now = &self.now;
+        let month = MONTHS[now.month0() as usize];
+        let (pm, hour) = now.hour12();
+        let token = re!(r"\{(date(?::iso)?|time(?::24)?|day|month|year|weekday)\}");
+        subst(token, body, |caps| match &caps[1] {
+            "date" => format!("{month} {}, {}", now.day(), now.year()),
+            "date:iso" => format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day()),
+            "time" => format!("{hour}:{:02} {}", now.minute(), if pm { "PM" } else { "AM" }),
+            "time:24" => format!("{:02}:{:02}", now.hour(), now.minute()),
+            "day" => now.day().to_string(),
+            "month" => month.to_string(),
+            "year" => now.year().to_string(),
+            _ => DAYS[now.weekday().num_days_from_monday() as usize].to_string(),
+        })
+        .0
+    }
+
+    /// `snippets match`: the snippet's text when the whole dictation is exactly a trigger (ignoring case and
+    /// punctuation). As the script takes it through `$(…)`.
+    pub fn matched(&self, text: &str) -> Option<String> {
+        let key = snippet_norm(text);
+        self.bodies.contains_key(&key).then(|| captured(self.expand(&key)))
+    }
+
+    /// `snippets found`: the triggers inside the text as they were said, each once.
+    pub fn found(&self, text: &str) -> Vec<String> {
+        let Some(trigger) = self.trigger() else { return Vec::new() };
+        let (mut seen, mut found) = (HashSet::new(), Vec::new());
+        for caps in trigger.captures_iter(text).flatten() {
+            if seen.insert(snippet_norm(&caps[1])) {
+                found.push(caps[1].to_string());
+            }
+        }
+        found
+    }
+
+    /// `snippets swap`: the text with every trigger replaced by its snippet. A snippet that ends its own sentence
+    /// doesn't get the sentence's full stop as well.
+    pub fn swap(&self, text: &str) -> String {
+        let Some(trigger) = self.trigger() else { return text.to_string() };
+        subst(trigger, text, |caps| {
+            let body = self.expand(&snippet_norm(&caps[1]));
+            if is_match(re!(r"[.!?]\s*\z"), &body) {
+                body
+            } else {
+                body + &caps[2]
+            }
+        })
+        .0
+    }
+}
+
+/// `snippets match` for a whole dictation (`refine_text`'s first step).
+pub fn snippet_match(config: &Config, raw: &str) -> Option<String> {
+    Snippets::load(config).matched(raw)
+}
+
+/// `finish_text`: a dictation's last step, `post_process` and then the snippets. They go in last, so their text is
+/// never reflowed or rewritten. As the script takes it through `$(…)`.
+pub fn finish_text(config: &Config, dictionary: &Dictionary, text: &str) -> String {
+    captured(Snippets::load(config).swap(&post_process(config, dictionary, text)))
 }
 
 /// `VTT_COMMAND_FILE` the way the script's perl reads it: unreadable or invalid JSON is `{}`; a JSON array makes
@@ -351,7 +540,7 @@ pub fn post_process(config: &Config, dictionary: &Dictionary, text: &str) -> Str
             re!(r"(?i)&lt;(/?)(original|current_text|instruction|previous_instruction|context|vocabulary)(?=[\s>/])");
         text = subst(tag, &text, |caps| format!("<{}{}", &caps[1], &caps[2])).0;
     } else {
-        text = replace_all(re!(r"</?(?:transcript|context|vocabulary)[^>]*>"), &text, "");
+        text = replace_all(re!(r"</?(?:transcript|context|vocabulary|keep)[^>]*>"), &text, "");
         text = subst(re!(r"([\w.+-]+@[\w-]+(?:\.[\w-]+)+)"), &text, |caps| lowercase(&caps[1])).0;
         text = subst(re!(r"(?i)\b(\d{1,2}(?::\d{2})?) ?([ap])m\b"), &text, |caps| {
             format!("{} {}M", &caps[1], caps[2].to_uppercase())

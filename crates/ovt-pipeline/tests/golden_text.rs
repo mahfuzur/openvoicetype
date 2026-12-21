@@ -38,6 +38,15 @@ fn config(case: &Value, dir: &Path) -> Config {
     if !case["command"].is_null() || case["command_missing"] == json!(true) {
         vars.insert("VTT_COMMAND_FILE".into(), command_file.to_string_lossy().into());
     }
+    // The case's snippets file (none: a missing one, never the user's own). The generator runs in UTC.
+    let snippets_file = dir.join("snippets.json");
+    match &case["snippets"] {
+        Value::Null => {}
+        Value::String(raw) => std::fs::write(&snippets_file, raw).unwrap(),
+        list => std::fs::write(&snippets_file, list.to_string()).unwrap(),
+    }
+    vars.insert("VTT_SNIPPETS_FILE".into(), snippets_file.to_string_lossy().into());
+    vars.insert("TZ".into(), "UTC".into());
     let mut config = Config::from_vars(|name| vars.get(name).cloned());
     if vars.get("JOB").map(String::as_str) == Some("command") {
         config.job = Job::Command;
@@ -58,6 +67,13 @@ fn run(case: &Value, dir: &Path) -> Value {
         }
         "is_hallucination" => return json!(text::is_hallucination(&arg(0))),
         "meaning_guard" => return json!(text::meaning_guard(&arg(0), &arg(1))),
+        // null: no match (the script's exit 1).
+        "snippets_match" => return json!(text::snippet_match(&config, &arg(0))),
+        "snippets_found" => {
+            let found = text::Snippets::load(&config).found(&arg(0));
+            return if found.is_empty() { Value::Null } else { json!(found.join("\n")) };
+        }
+        "finish_text" => text::finish_text(&config, &dictionary, &arg(0)),
         "trim" => text::trim(&arg(0)).to_string(),
         "word_count" => text::word_count(&arg(0)).to_string(),
         "vocabulary" => text::vocabulary(&config, &dictionary),

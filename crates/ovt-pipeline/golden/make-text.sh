@@ -7,6 +7,7 @@
 #
 # Deterministic on macOS (bash 3.2 too) and Linux: the C locale (the apps start the script without LANG) and UTC.
 # format_resets cases must not fall on today (the script compares with the current date); the generator checks.
+# A snippets case with {date} or {time} in a text must set SNIPPETS_NOW (the clock), or its output changes every run.
 # Keep non-ASCII whitespace out of word_count cases: Ubuntu 25.10's Rust coreutils `wc -w` splits at a non-breaking
 # space even in the C locale (GNU and BSD wc don't; text.rs follows them).
 set -uo pipefail
@@ -23,7 +24,7 @@ cd "$REPO" || exit 1
 eval "$(sed -n '/^load_dictionary()/,/^}/p; /^trim()/,/^}/p; /^vocabulary()/,/^}/p; /^whisper_prompt()/,/^}/p
   /^system_prompt()/,/^}/p; /^user_message()/,/^}/p; /^post_process()/,/^}/p; /^meaning_guard()/,/^}/p
   /^s1_control_line()/,/^}/p; /^format_resets()/,/^}/p; /^command_message()/,/^}/p; /^command_source()/,/^}/p
-  /^word_count()/p; /^log_safe()/p; /^one_line()/p' "$D")"
+  /^word_count()/p; /^log_safe()/p; /^one_line()/p; /^finish_text()/p; /^snippets()/,/^}/p' "$D")"
 eval "$(sed -n "/^FALLBACK_PROMPT=/,/final text\.'\$/p; /^HALLUCINATIONS=/p" "$D")"
 unset WHISPER_STYLE
 eval "$(sed -n '/^WHISPER_STYLE=/p' "$D")"
@@ -37,7 +38,7 @@ clean_transcript() {
   printf '%s' "$out"
 }
 for f in load_dictionary trim vocabulary whisper_prompt system_prompt user_message post_process meaning_guard \
-  s1_control_line format_resets command_message command_source word_count log_safe one_line; do
+  s1_control_line format_resets command_message command_source word_count log_safe one_line finish_text snippets; do
   declare -F "$f" >/dev/null || { echo "make-text.sh: $f not found in $D" >&2; exit 1; }
 done
 [[ -n "$FALLBACK_PROMPT" && -n "$HALLUCINATIONS" && -n "$DEFAULT_STYLE" && "$JOIN" == *one_line*HALLUCINATIONS*fi ]] ||
@@ -48,7 +49,7 @@ done
 reset_vars() {
   JOB=cleanup MODE=default APP_NAME="" VOCAB="" VTT_VOCAB="" WHISPER_PROMPT=on WHISPER_STYLE="$DEFAULT_STYLE"
   LOG_TEXT=off PROMPTS_DIR="$REPO/prompts" PROMPT_FILE="$WORK/none/prompt.txt"
-  DICTIONARY_FILE="$WORK/none/dictionary.txt" COMMAND_FILE=""
+  DICTIONARY_FILE="$WORK/none/dictionary.txt" COMMAND_FILE="" SNIPPETS_FILE="$WORK/none/snippets.json" SNIPPETS_NOW=""
 }
 
 # Runs one case and writes its output to out/<id> and the exit status to out/<id>.status, the way the script's
@@ -64,6 +65,9 @@ run_case() {
       out="$("$fn" "$1" || exit; printf x)" || status=$?
       out="${out%x}" ;;
     post_process) out="$(printf '%s' "$1" | post_process)" || status=$? ;;
+    finish_text) out="$(printf '%s' "$1" | finish_text)" || status=$? ;;
+    snippets_match) out="$(printf '%s' "$1" | snippets match)" || status=$? ;;
+    snippets_found) out="$(printf '%s' "$1" | snippets found)" || status=$? ;;
     clean_transcript) out="$(clean_transcript "$1")" || status=$? ;;
     is_hallucination) if printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | grep -Eq "$HALLUCINATIONS"; then out=true; else out=false; fi ;;
     load_dictionary) out="$(printf '%s\036' "${DICT_TERMS[@]+"${DICT_TERMS[@]}"}"; printf '\035%s' "$REPLACEMENTS")" ;;
@@ -82,7 +86,7 @@ perl -MJSON::PP -e '
   sub quote { my $text = shift // ""; $text =~ s/\x27/\x27\\\x27\x27/g; "\x27$text\x27" }
   sub write_file { my ($path, $text) = @_; open my $out, ">:encoding(UTF-8)", $path or die "$path: $!"; print $out $text; close $out }
   binmode STDOUT, ":encoding(UTF-8)";
-  my %allowed = map { $_ => 1 } qw(JOB MODE APP_NAME VOCAB VTT_VOCAB WHISPER_PROMPT WHISPER_STYLE LOG_TEXT);
+  my %allowed = map { $_ => 1 } qw(JOB MODE APP_NAME VOCAB VTT_VOCAB WHISPER_PROMPT WHISPER_STYLE LOG_TEXT SNIPPETS_NOW);
   for my $id (0 .. $#$cases) {
     my $case = $cases->[$id];
     my $dir = "$work/case-$id";
@@ -101,6 +105,11 @@ perl -MJSON::PP -e '
       push @set, "COMMAND_FILE=" . quote("$dir/command.json");
     }
     push @set, "COMMAND_FILE=" . quote("$dir/missing.json") if $case->{command_missing};
+    if (exists $case->{snippets}) { # the text of the file, or the list as JSON
+      my $snippets = $case->{snippets};
+      write_file("$dir/snippets.json", ref $snippets ? JSON::PP->new->canonical->encode($snippets) : $snippets);
+      push @set, "SNIPPETS_FILE=" . quote("$dir/snippets.json");
+    }
     print "(\n  ", join("\n  ", @set), "\n  run_case $id ", join(" ", map { quote($_) } $case->{fn}, @{ $case->{args} // [] }), "\n)\n";
   }' "$HERE/text-inputs.json" "$WORK" >"$WORK/cases.sh" || exit 1
 # shellcheck source=/dev/null
@@ -122,6 +131,11 @@ perl -MJSON::PP -e '
     if ($fn eq "meaning_guard") { # exit 1 with the reason, or 0
       if ($status > 1) { warn "case $case->{name}: $fn exited with $status\n"; $failed++; next }
       $case->{expected} = $status ? $out : undef;
+      next;
+    }
+    if ($fn eq "snippets_match" || $fn eq "snippets_found") { # exit 1: no trigger (null)
+      if ($status > 1) { warn "case $case->{name}: $fn exited with $status\n"; $failed++; next }
+      $case->{expected} = $status ? undef : $out;
       next;
     }
     if ($status) { warn "case $case->{name}: $fn exited with $status\n"; $failed++; next }

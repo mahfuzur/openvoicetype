@@ -1,9 +1,19 @@
 #!/usr/bin/env bash
-# A stand-in for the claude CLI, for ovt-pipeline's tests (modelled on scripts/testdata/fake-claude): its "cleanup" is
-# the transcript in capitals. It answers --help, the --system-prompt-file probe and `auth status` like the real one.
-# FAKE_MODE: ok, limit (one-shot), stream-limit, garbage (stream: not JSON), die (stream: exits without a word),
-# slow (no answer), assistant (stream: an answer but no result), signed-out. FAKE_LOG gets the arguments and the cwd.
+# A stand-in for the claude CLI, for ovt-pipeline's tests (modelled on scripts/testdata/fake-claude; keep the two in
+# step): its "cleanup" is the transcript in capitals, and a Command Mode message (no <transcript>) gets the original
+# text and the instruction back, in capitals: "ORIGINAL [INSTRUCTION]". It answers --help, the --system-prompt-file
+# probe and `auth status` like the real one.
+# FAKE_MODE: ok, limit (a pre-started one answers once it has its message), stream-limit (a limit event, then silence),
+# garbage (stream: not JSON), die (stream: exits without a word), slow (no answer), assistant (stream: an answer but no
+# result), signed-out. FAKE_LOG gets the arguments and the cwd; FAKE_CLAUDE_DUMP gets the message it was given.
+# shellcheck disable=SC2016 # the perl programs are meant to stay unexpanded
+answer='sub answer { my $m = shift;
+  return uc $1 if $m =~ /<transcript>\n(.*)\n<\/transcript>/s;
+  my ($original) = $m =~ /<original>\n(.*)\n<\/original>/s;
+  my ($instruction) = $m =~ /<instruction>(.*)<\/instruction>/s;
+  return defined $instruction ? uc(($original // "") . " [$instruction]") : "" }'
 args="$*"
+dump() { [[ -z "${FAKE_CLAUDE_DUMP:-}" ]] || printf '%s\n' "$1" >>"$FAKE_CLAUDE_DUMP"; }
 [[ -n "${FAKE_LOG:-}" ]] && printf '%s cwd=%s\n' "$args" "$PWD" >>"$FAKE_LOG"
 mode="${FAKE_MODE:-ok}"
 if [[ "$args" == *--help* ]]; then echo "--safe-mode --disable-slash-commands"; exit 0; fi
@@ -13,12 +23,18 @@ if [[ "$args" == "auth status --json" ]]; then
   exit 0
 fi
 [[ "$mode" == slow ]] && exec sleep 30
-upper() { perl -0777 -ne '/<transcript>\n(.*)\n<\/transcript>/s; print uc $1'; }
+limit() {
+  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1790000000}}'
+  echo '{"type":"result","is_error":true,"result":"Usage limit reached"}'
+  exit 1
+}
 result() { perl -MJSON::PP -e 'print encode_json({type=>"result", result=>$ARGV[0]}), "\n"' "$1"; }
 if [[ "$args" == *"--input-format stream-json"* ]]; then
   IFS= read -r line
-  text="$(printf '%s' "$line" | perl -MJSON::PP -ne 'print decode_json($_)->{message}{content}' | upper)"
+  dump "$line"
+  text="$(printf '%s' "$line" | perl -MJSON::PP -ne "$answer"' print answer(decode_json($_)->{message}{content})')"
   case "$mode" in
+    limit) limit ;;
     garbage) echo "Error: unknown option '--verbose'"; exit 1 ;;
     die) exit 1 ;;
     stream-limit)
@@ -37,9 +53,7 @@ if [[ "$args" == *"--input-format stream-json"* ]]; then
   cat >/dev/null
   exit 0
 fi
-if [[ "$mode" == limit ]]; then
-  echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1790000000}}'
-  echo '{"type":"result","is_error":true,"result":"Usage limit reached"}'
-  exit 1
-fi
-result "$(upper)"
+[[ "$mode" == limit ]] && limit
+input="$(cat)"
+dump "$input"
+result "$(printf '%s' "$input" | perl -0777 -ne "$answer"' print answer($_)')"

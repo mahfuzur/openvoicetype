@@ -214,7 +214,12 @@ pub(crate) mod tests {
 
     pub(crate) fn test_config(name: &str) -> Config {
         let dir = crate::claude::tests::test_dir(name);
-        Config { log_file: dir.join("dictate.log"), state_dir: dir.join("state"), ..Config::default() }
+        Config {
+            log_file: dir.join("dictate.log"),
+            state_dir: dir.join("state"),
+            snippets_file: dir.join("snippets.json"),
+            ..Config::default()
+        }
     }
 
     fn config(name: &str, port: u16) -> Config {

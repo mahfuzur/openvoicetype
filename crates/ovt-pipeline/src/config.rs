@@ -67,6 +67,12 @@ pub struct Config {
     /// `PROMPT_FILE`: the user's own system prompt, used instead of system.md when it exists.
     pub prompt_file: PathBuf,
     pub dictionary_file: PathBuf,
+    /// `SNIPPETS_FILE` (`VTT_SNIPPETS_FILE`): the saved texts a spoken trigger inserts, as JSON.
+    pub snippets_file: PathBuf,
+    /// `SNIPPETS_NOW`: epoch seconds that fix the clock of a snippet's `{date}` and `{time}` (tests); empty: now.
+    pub snippets_now: String,
+    /// `TZ` names UTC. The script's perl reads `TZ` itself; Windows has no `TZ`, so the tests' `TZ=UTC` is honoured here.
+    pub utc: bool,
     /// `VTT_COMMAND_FILE`: Command Mode's JSON (target, original, current, turns).
     pub command_file: Option<PathBuf>,
 
@@ -118,6 +124,9 @@ impl Default for Config {
             prompts_dir: default_prompts_dir(),
             prompt_file: config_dir.join("prompt.txt"),
             dictionary_file: config_dir.join("dictionary.txt"),
+            snippets_file: config_dir.join("snippets.json"),
+            snippets_now: String::new(),
+            utc: false,
             command_file: None,
             state_dir: ovt_core::paths::state_dir(),
             log_file: ovt_core::paths::log_file(),
@@ -243,6 +252,11 @@ impl Config {
         if let Some(v) = var("DICTIONARY_FILE") {
             c.dictionary_file = v.into();
         }
+        if let Some(v) = both("SNIPPETS_FILE") {
+            c.snippets_file = v.into();
+        }
+        c.snippets_now = var("SNIPPETS_NOW").unwrap_or_default();
+        c.utc = var("TZ").is_some_and(|tz| matches!(tz.as_str(), "UTC" | "UTC0" | "GMT" | "GMT0" | "Etc/UTC"));
         c.command_file = var("VTT_COMMAND_FILE").filter(|v| !v.is_empty()).map(PathBuf::from);
         if let Some(v) = var("VTT_LOG_FILE") {
             c.log_file = v.into();
@@ -291,6 +305,10 @@ mod tests {
             ("VTT_VOCAB", "OpenVoiceType"),
             ("VTT_LOG_TEXT", "on"),
             ("FALLBACK_ENGINE", "s1"),
+            ("VTT_SNIPPETS_FILE", "/tmp/app-snippets.json"),
+            ("SNIPPETS_FILE", "/tmp/user-snippets.json"),
+            ("SNIPPETS_NOW", "1790000000"),
+            ("TZ", "UTC"),
             ("VTT_SPEECH_ENGINE", "apple"),
         ]);
         let c = Config::from_vars(|name| env.get(name).map(|v| v.to_string()));
@@ -299,10 +317,13 @@ mod tests {
         assert_eq!(c.vocab, "Kubernetes,OpenVoiceType");
         assert_eq!(c.online_engine(), "openai");
         assert_eq!((c.fallback_engine.as_str(), c.speech_engine.as_str()), ("s1", "apple"));
+        assert_eq!(c.snippets_file, PathBuf::from("/tmp/app-snippets.json"));
+        assert_eq!((c.snippets_now.as_str(), c.utc), ("1790000000", true));
         let d = Config::from_vars(|name| (name == "VTT_MODE" || name == "WHISPER_STYLE").then(String::new));
         assert_eq!((d.mode.as_str(), d.claude_model.as_str(), d.s1_port), ("default", "haiku", 8178));
         assert_eq!(d.whisper_style, WHISPER_STYLE, "an empty variable is unset");
         assert_eq!((d.fallback_engine.as_str(), d.speech_engine.as_str()), ("auto", "whisper"));
+        assert!(d.snippets_file.ends_with("voice-to-text/snippets.json") && d.snippets_now.is_empty() && !d.utc);
         assert_eq!(Config { job: Job::Command, ..d }.online_engine(), "claude");
     }
 }

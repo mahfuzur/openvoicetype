@@ -34,7 +34,7 @@ pub const TEST_CLEANUP_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct CleanupDetails {
-    /// ok, s1, s1-fallback, skipped, failed-fallback-raw, guard-raw (failed for a command).
+    /// ok, s1, s1-fallback, snippet, skipped, failed-fallback-raw, guard-raw (failed for a command).
     pub status: String,
     /// claude, openai, s1 or none.
     pub engine: String,

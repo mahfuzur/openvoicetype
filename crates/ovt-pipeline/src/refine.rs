@@ -14,8 +14,8 @@ use std::time::Instant;
 /// `REFINE_STATUS` and the details the result file carries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// ok | s1 | s1-fallback | skipped | failed-fallback-raw | guard-raw (Command Mode: ok | failed). The script's
-    /// apple and apple-fallback need macOS.
+    /// ok | s1 | s1-fallback | skipped | failed-fallback-raw | guard-raw | snippet (the dictation was a snippet's
+    /// trigger) (Command Mode: ok | failed). The script's apple and apple-fallback need macOS.
     pub status: String,
     /// claude | openai | s1 | none
     pub engine: String,
@@ -147,6 +147,13 @@ impl Session {
         }
         let mut r = Report::new(raw, "skipped");
         let c = self.config.clone();
+        // A dictation that is exactly a snippet's trigger: its text, with no model and no post-processing (it works
+        // offline). The pre-started Claude ends unused.
+        if let Some(snippet) = text::snippet_match(&c, raw) {
+            r.result = snippet;
+            r.status = "snippet".into();
+            return self.logged(r, raw);
+        }
         if c.refine && c.mode != "raw" && text::word_count(raw) >= c.refine_min_words {
             if c.cleanup == "s1" || c.cleanup == "apple" {
                 if c.mode == "code" {
@@ -173,16 +180,22 @@ impl Session {
                     &c,
                     &format!("GUARD the cleanup dropped {}, using Whisper's text", text::log_safe(&reason, c.log_text)),
                 );
-                r.rejected = text::post_process(&c, &self.dictionary, &r.result);
+                r.rejected = text::finish_text(&c, &self.dictionary, &r.result);
                 r.result = raw.into();
                 r.status = "guard-raw".into();
                 r.guard = reason;
             }
         }
-        r.result = text::post_process(&c, &self.dictionary, &r.result);
-        log(&c, &format!("REFINE {} mode={}{}", self.timings(&r), c.mode, self.app()));
+        r.result = text::finish_text(&c, &self.dictionary, &r.result);
+        self.logged(r, raw)
+    }
+
+    /// `cmd_refine` after `refine_text`: the REFINE line, the text with `LOG_TEXT`, and the result file's `raw`.
+    fn logged(&self, r: Report, raw: &str) -> Report {
+        let c = &self.config;
+        log(c, &format!("REFINE {} mode={}{}", self.timings(&r), c.mode, self.app()));
         if c.log_text && r.status != "skipped" {
-            log(&c, &format!("  cleaned: {}", r.result.replace('\n', " ⏎ ")));
+            log(c, &format!("  cleaned: {}", r.result.replace('\n', " ⏎ ")));
         }
         self.with_raw(r, raw)
     }
@@ -212,12 +225,13 @@ impl Session {
         self.with_raw(r, instruction)
     }
 
-    /// `write_result`'s `raw`: Whisper's text as it would be pasted (dictionary, output filter), for the app's swap.
+    /// `write_result`'s `raw`: Whisper's text as it would be pasted (dictionary, output filter, snippets), for the
+    /// app's swap.
     fn with_raw(&self, mut r: Report, raw: &str) -> Report {
         r.raw = if r.status == "guard-raw" || r.engine == "none" {
             r.result.clone()
         } else {
-            text::post_process(&self.config, &self.dictionary, raw)
+            text::finish_text(&self.config, &self.dictionary, raw)
         };
         r
     }
@@ -422,6 +436,7 @@ mod tests {
                 prompts_dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../prompts"),
                 prompt_file: dir.join("prompt.txt"),
                 dictionary_file: dir.join("dictionary.txt"),
+                snippets_file: dir.join("snippets.json"),
                 state_dir: dir.join("state"),
                 log_file: dir.join("dictate.log"),
                 s1_model: dir.join("no-s1.gguf"),
@@ -454,6 +469,55 @@ mod tests {
             let log = std::fs::read_to_string(&config.log_file).unwrap();
             assert!(log.contains(" OFFLINE skipping claude\n"), "{log}");
             assert!(log.contains(" refine=failed-fallback-raw error=offline mode=default app=\"Notes\"\n"), "{log}");
+        }
+
+        const SNIPPETS: &str = r#"[{"trigger": "my address", "text": "221B Baker Street\nLondon"},
+            {"trigger": "the date line", "text": "{date}, {time} ({date:iso} {time:24}, {weekday})"}]"#;
+
+        /// A dictation that is a trigger: the saved text, with no model, no post-processing and exit 0.
+        #[test]
+        fn a_trigger_alone_is_its_snippet() {
+            let config = Config { log_text: true, ..config("session-snippet") };
+            std::fs::write(&config.snippets_file, SNIPPETS).unwrap();
+            let report = Session::start(config.clone()).finish("My Address.\n");
+            assert_eq!((report.status.as_str(), report.engine.as_str(), report.exit_code()), ("snippet", "none", 0));
+            assert_eq!(
+                (report.result.as_str(), report.raw.as_str()),
+                ("221B Baker Street\nLondon", "221B Baker Street\nLondon")
+            );
+            let log = std::fs::read_to_string(&config.log_file).unwrap();
+            assert!(log.contains(" REFINE claude=0ms s1=0ms refine=snippet mode=default\n"), "{log}");
+            assert!(log.contains("   cleaned: 221B Baker Street ⏎ London\n"), "{log}");
+            let clock = Config { snippets_now: "1790000000".into(), utc: true, force_offline: true, ..config };
+            let report = Session::start(clock).finish("the date line");
+            assert_eq!(report.result, "September 21, 2026, 2:13 PM (2026-09-21 14:13, Monday)");
+        }
+
+        /// Inside a sentence the model is told to keep the trigger, and the text goes in after the cleanup: in the
+        /// result and in the result file's raw, but never in a command.
+        #[test]
+        fn a_trigger_in_a_sentence_is_swapped_after_the_cleanup() {
+            let config = config("session-snippet-inside");
+            std::fs::write(&config.snippets_file, SNIPPETS).unwrap();
+            let report = Session::start(config.clone()).finish("please send the parcel to my address today");
+            assert_eq!(report.status, "ok");
+            assert_eq!(report.result, "PLEASE SEND THE PARCEL TO 221B Baker Street\nLondon TODAY");
+            assert_eq!(report.raw, "please send the parcel to 221B Baker Street\nLondon today");
+            let off = Config { refine: false, ..config.clone() };
+            let report = Session::start(off).finish("send it to my address");
+            assert_eq!(
+                (report.status.as_str(), report.result.as_str()),
+                ("skipped", "send it to 221B Baker Street\nLondon")
+            );
+            std::fs::write(&config.snippets_file, "not json").unwrap();
+            let broken = Config { refine: false, ..config.clone() };
+            assert_eq!(Session::start(broken).finish("send it to my address").result, "send it to my address");
+            std::fs::write(&config.snippets_file, SNIPPETS).unwrap();
+            let command_file = config.state_dir.parent().unwrap().join("command.json");
+            std::fs::write(&command_file, r#"{"target":"selection","original":"my address"}"#).unwrap();
+            let command = Config { job: Job::Command, command_file: Some(command_file), ..config };
+            let report = Session::start(command).finish("make it louder");
+            assert_eq!((report.status.as_str(), report.result.as_str()), ("ok", "MY ADDRESS [MAKE IT LOUDER]"));
         }
 
         /// `CLEANUP=apple` off the Mac: Whisper's text, error "config", no S1-mini (as the script).
