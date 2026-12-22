@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// What the Settings and setup windows can ask the app to do.
+/// What the main window's panes and the setup window can ask the app to do.
 struct AppActions {
     let testMicrophone: () -> Void
     let testCleanup: (_ sample: String, _ completion: @escaping (String, String, Double) -> Void) -> Void
@@ -187,7 +187,9 @@ struct HotKeyRecorder: View {
                 Text(text).font(.caption).foregroundColor(error != nil && !recording ? .red : .secondary)
             }
         }
-        // onDisappear doesn't fire when an AppKit window closes, so stop on the window events instead.
+        // Leaving the pane for another one in the same window.
+        .onDisappear { if recording { capture.stop() } }
+        // onDisappear doesn't fire when an AppKit window closes, so stop on the window events too.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in capture.stop() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in capture.stop() }
     }

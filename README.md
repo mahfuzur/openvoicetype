@@ -107,8 +107,8 @@ tools build the app without them.
 ## Using it
 
 **⌃⌥Space** starts and stops (or hold it while you speak), **Esc** cancels, **⌃⌥⇧Space** is Command Mode, and **⌃⌥Z**
-swaps the last paste. **Open OpenVoiceType** in the menu-bar menu shows how much you've dictated and your recent dictations.
-Everything else is in **Settings** (⌘, from the menu-bar icon). Modes, the dictionary, cleanup engines, the command line and
+swaps the last paste. **Open OpenVoiceType** in the menu-bar menu opens the app's window: how much you've dictated, your
+history, the dictionary, modes and the settings (⌘, opens it on the settings). Modes, the dictionary, cleanup engines, the command line and
 troubleshooting are in the **[Guide](docs/GUIDE.md)**.
 
 ## How well it works
@@ -160,7 +160,9 @@ default.
 - **No servers, telemetry or analytics.** The app never reads or stores your Claude login, keeps API keys in your Keychain,
   and ignores an exported `ANTHROPIC_API_KEY`, so nothing quietly bills the API.
 - **Logs** keep timings and outcomes, not your words (unless you turn that on for debugging). They're private to you and
-  capped at about 2 MB. **Recent Dictations** lives in memory only.
+  capped at about 2 MB.
+- **History** (your recent dictations) lives in memory only and is gone when you quit. You can choose to keep it on your
+  Mac instead, for a day up to "until I clear it": then it's a file only your account can read, and nothing is uploaded.
 - **Snippets** stay in a file on your Mac that only you can read. A cleanup engine sees the trigger you said, never the
   saved text.
 - **Usage counts** (words and dictations per day, for the Home window) are numbers only, in a file on your Mac.

@@ -131,39 +131,72 @@ enum SettingsSnapshots {
         }
         let calendar = Calendar.current
         var days: [String: UsageStats.Day] = [:]
-        let sample = [420, 0, 310, 980, 640, 0, 0, 1210, 760, 540, 890, 0, 1320, 470, 700, 250, 930, 610]
-        for (back, words) in sample.enumerated() where words > 0 {
+        // About seven months of use, made up but always the same: quieter weekends, a holiday, a few busy days.
+        var seed: UInt64 = 42
+        func next() -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int(seed >> 33)
+        }
+        for back in 0..<210 {
             let day = calendar.date(byAdding: .day, value: -back, to: Date())!
+            let weekend = calendar.isDateInWeekend(day)
+            let roll = next() % 100
+            guard back < 9 || (!(60..<72).contains(back) && roll >= (weekend ? 65 : 18)) else { continue }
+            let words = (weekend ? 80 : 220) + next() % (roll > 92 ? 1_900 : weekend ? 420 : 980)
             let parts = calendar.dateComponents([.year, .month, .day], from: day)
             days[String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)] =
                 UsageStats.Day(dictations: max(1, words / 45), words: words, seconds: Double(words) / 2.4)
         }
         let used = UsageStats(url: nil, days: days)
-        let history = DictationHistory()
         let target = PasteTarget.capture()
-        history.add(.init(date: Date().addingTimeInterval(-900), appName: "Mail", mode: .email,
-                          raw: "hi sarah um the launch moved to thursday at 3 pm can you tell the design team",
-                          cleaned: "Hi Sarah,\n\nThe launch has moved to Thursday at 3 PM. Can you tell the design team?",
-                          guardReason: nil, target: target, wasPasted: true, showingRaw: false))
-        history.add(.init(date: Date().addingTimeInterval(-120), appName: "Slack", mode: .chat,
-                          raw: "ok so the build is green again i reverted the cache change",
-                          cleaned: "The build is green again, I reverted the cache change",
-                          guardReason: nil, target: target, wasPasted: true, showingRaw: false))
+        func samples(_ history: DictationHistory, days: Bool) {
+            let rows: [(Double, String, DictationMode, String, String?)] = [
+                (49.2, "Notes", .notes, "things for the offsite book the room order lunch and send the agenda by wednesday",
+                 "Things for the offsite:\n- Book the room\n- Order lunch\n- Send the agenda by Wednesday"),
+                (26.5, "Mail", .email, "hi sarah um the launch moved to thursday at 3 pm can you tell the design team",
+                 "Hi Sarah,\n\nThe launch has moved to Thursday at 3 PM. Can you tell the design team?"),
+                (25.1, "Terminal", .code, "git rebase onto origin main", nil),
+                (3.4, "Safari", .default, "we have 12 users on the beta and i don't want to lose any of them",
+                 "We have 12 users on the beta, and I don't want to lose any of them."),
+                (0.25, "Mail", .email, "thanks for the quick turnaround the numbers look right to me",
+                 "Thanks for the quick turnaround. The numbers look right to me."),
+                (0.03, "Slack", .chat, "ok so the build is green again i reverted the cache change",
+                 "The build is green again, I reverted the cache change"),
+            ]
+            for (hoursAgo, app, mode, raw, cleaned) in rows where days || hoursAgo < 1 {
+                history.add(.init(date: Date().addingTimeInterval(-hoursAgo * 3_600), appName: app, mode: mode, raw: raw,
+                                  cleaned: cleaned, guardReason: nil, target: target, wasPasted: true, showingRaw: cleaned == nil))
+            }
+        }
+        let history = DictationHistory()
+        samples(history, days: false)
+        // A history that is kept, as the pane shows it. No file: nothing is written without a URL.
+        let kept = DictationHistory(url: nil, retention: .month)
+        samples(kept, days: true)
         func main(_ section: MainSection, _ license: LicenseManager, stats: UsageStats = used,
                   history: DictationHistory = history) -> AnyView {
             let navigation = MainNavigation()
             navigation.section = section
             return AnyView(MainView(navigation: navigation, actions: actions, history: history, stats: stats, license: license))
         }
-        let size = CGSize(width: 900, height: 720)
+        let size = CGSize(width: 940, height: 720)
+        let community = LicenseManager(config: nil, store: MemoryLicenseStore())
         return [
             ("main-1-home", main(.home, license([:], daysAgo: 5)), size),
             ("main-1b-home-empty", main(.home, license([:]), stats: UsageStats(url: nil, days: [:]), history: DictationHistory()), size),
             ("main-2-history", main(.history, license([:], daysAgo: 5)), size),
+            ("main-2b-history-kept", main(.history, license([:], daysAgo: 5), history: kept), size),
             ("main-3-dictionary", main(.dictionary, license([:], daysAgo: 5)), size),
             ("main-4-license-trial", main(.license, license([:], daysAgo: 5)), size),
             ("main-5-license-free", main(.license, license([:], daysAgo: 30)), size),
             ("main-6-license-pro", main(.license, license(["key": "OVT-SAMPLE", "activation": "a", "displayKey": "****-7F3A"])), size),
+            ("main-7-general", main(.general, license([:], daysAgo: 5)), size),
+            ("main-8-speech", main(.speech, license([:], daysAgo: 5)), size),
+            ("main-9-cleanup", main(.cleanup, license([:], daysAgo: 5)), size),
+            ("main-10-about", main(.about, license(["key": "OVT-SAMPLE", "activation": "a", "displayKey": "****-7F3A"])), size),
+            // For the website and the README (docs/ARTWORK.md): a community build, so no licence card.
+            ("site-home", main(.home, community), CGSize(width: 940, height: 860)),
+            ("site-history", main(.history, community, history: kept), size),
         ]
     }
 }

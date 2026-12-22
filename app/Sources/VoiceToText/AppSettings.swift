@@ -88,6 +88,11 @@ final class AppSettings: ObservableObject {
     /// Dictated text in the log, for debugging. Off by default: the log keeps timings and outcomes only.
     @Published var logText: Bool { didSet { defaults.set(logText, forKey: "logText") } }
 
+    /// How long History keeps dictations. `.session` (the default) keeps the last 10 in memory and nothing on disk.
+    @Published var historyRetention: HistoryRetention {
+        didSet { defaults.set(historyRetention.rawValue, forKey: "historyRetention") }
+    }
+
     /// On-screen context: with each dictation, the window's title and the text around the cursor go to the online
     /// cleanup engine as a spelling hint (`ScreenContext`). Off by default.
     @Published var screenContext: Bool { didSet { defaults.set(screenContext, forKey: "screenContext") } }
@@ -156,6 +161,7 @@ final class AppSettings: ObservableObject {
         setupCompleted = defaults.object(forKey: "setupCompleted") as? Bool ?? ModelCatalog.whisper.contains { $0.isInstalled }
         checkForUpdates = bool("checkForUpdates", true)
         logText = bool("logText", false)
+        historyRetention = HistoryRetention(rawValue: defaults.string(forKey: "historyRetention") ?? "") ?? .session
         screenContext = bool("screenContext", false)
         screenContextExcluded = defaults.dictionary(forKey: "screenContextExcluded") as? [String: String] ?? [:]
     }

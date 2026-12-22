@@ -104,6 +104,7 @@ enum LogicSelfTest {
         screenContextChecks { name, passed, detail in check(name, passed, detail) }
         smartTextChecks { name, passed, detail in check(name, passed, detail) }
         modeStyleChecks { name, passed, detail in check(name, passed, detail) }
+        historyChecks(target: target) { name, passed, detail in check(name, passed, detail) }
         return lines
     }
 
@@ -123,6 +124,70 @@ enum LogicSelfTest {
         func deactivate(key: String, activationID: String, completion: @escaping (Result<Void, LicenseError>) -> Void) {
             completion(deactivation)
         }
+    }
+
+    /// History: nothing on disk unless the user keeps it; then a 0600 file, limited by age, read back as copy-only.
+    private static func historyChecks(target: PasteTarget, _ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("history-selftest-\(UUID().uuidString)")
+        let file = root.appendingPathComponent("history.json")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        func entry(_ raw: String, _ cleaned: String?, app: String = "Notes") -> DictationHistory.Entry {
+            .init(date: clock, appName: app, mode: .chat, raw: raw, cleaned: cleaned, guardReason: nil, target: target,
+                  wasPasted: true, showingRaw: cleaned == nil)
+        }
+        let exists = { FileManager.default.fileExists(atPath: file.path) }
+
+        let session = DictationHistory(url: file, retention: .session, now: { clock })
+        session.add(entry("um hello there", "Hello there."))
+        check("history: nothing on disk by default", !exists() && session.entries.count == 1)
+
+        session.setRetention(.week)
+        let mode = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        check("history: kept in a file only you can read", exists() && mode == 0o600, "mode=\(String(mode ?? 0, radix: 8))")
+        clock += 3 * 86_400
+        session.add(entry("second one", nil, app: "Mail"))
+        session.swappedLast(pasted: false)
+
+        let reopened = DictationHistory(url: file, retention: .week, now: { clock })
+        check("history: read back with both versions", reopened.entries.count == 2 && reopened.entries.last?.cleaned == "Hello there."
+            && reopened.entries.last?.raw == "um hello there" && reopened.entries.last?.mode == .chat
+            && reopened.entries.first?.appName == "Mail")
+        check("history: an entry from the file can't be swapped", reopened.last == nil && reopened.entries.first?.wasPasted == false
+            && session.last != nil)
+
+        clock += 5 * 86_400 // the first is now 8 days old, the second 5
+        let later = DictationHistory(url: file, retention: .week, now: { clock })
+        check("history: older than the chosen time is dropped", later.entries.map(\.raw) == ["second one"])
+        let day = DictationHistory(url: file, retention: .day, now: { clock })
+        check("history: a shorter time empties the file", day.entries.isEmpty && !exists())
+
+        later.add(entry("third one", "Third one."))
+        later.remove(later.entries[0].id)
+        check("history: removing one rewrites the file",
+              DictationHistory(url: file, retention: .forever, now: { clock }).entries.map(\.raw) == ["second one"])
+        later.setRetention(.session)
+        check("history: back to memory only deletes the file", !exists() && later.entries.count == 1)
+        later.setRetention(.forever)
+        later.clear()
+        check("history: clearing deletes the file", !exists() && later.entries.isEmpty)
+        try? Data("not json".utf8).write(to: file)
+        check("history: a file left behind is removed when keeping is off",
+              DictationHistory(url: file, retention: .session, now: { clock }).entries.isEmpty && !exists())
+
+        let memory = DictationHistory()
+        clock = Date(timeIntervalSince1970: 1_800_000_000)
+        memory.add(entry("alpha beta", "Alpha beta.", app: "Slack"))
+        clock += 86_400
+        memory.add(entry("gamma", nil))
+        memory.add(entry("delta", nil))
+        let all = HistoryPane.groups(of: memory.entries, matching: "")
+        let found = HistoryPane.groups(of: memory.entries, matching: " ALPHA ")
+        check("history: grouped by day, newest first, and searchable", all.map(\.entries.count) == [2, 1]
+            && all.first?.entries.first?.raw == "delta" && found.count == 1 && found.first?.entries.first?.raw == "alpha beta"
+            && HistoryPane.groups(of: memory.entries, matching: "slack").count == 1
+            && HistoryPane.groups(of: memory.entries, matching: "zeta").isEmpty)
     }
 
     /// A mode's own style: saved to a file the script reads, and back to the built-in when emptied or unchanged.
@@ -315,10 +380,17 @@ enum LogicSelfTest {
         today += day
         stats.record(text: "five six", speechSeconds: 1)
         check("stats: words, dictations and the streak", stats.totalWords == 6 && stats.totalDictations == 2 && stats.streak == 2
-            && stats.recentDays(3).map(\.words) == [0, 4, 2])
+            && stats.activeDays == 2 && stats.longestStreak == 2)
+        let weeks = stats.weeks(3)
+        let shown = weeks.flatMap { $0 }.compactMap { $0 }
+        check("stats: the activity calendar ends today", weeks.count == 3 && weeks.allSatisfy { $0.count == 7 }
+            && shown.last?.isToday == true && shown.last?.words == 2 && shown.dropLast().last?.words == 4
+            && shown.map(\.words).reduce(0, +) == 6 && shown.filter(\.isToday).count == 1)
         today += 2 * day
-        check("stats: a missed day ends the streak", stats.streak == 0)
-        check("stats: time saved", abs(stats.minutesSaved - (6.0 / 40 - 3.0 / 60)) < 0.0001
+        check("stats: a missed day ends the streak", stats.streak == 0 && stats.longestStreak == 2)
+        stats.record(text: "seven", speechSeconds: 1)
+        check("stats: the longest streak outlives a gap", stats.streak == 1 && stats.longestStreak == 2 && stats.activeDays == 3)
+        check("stats: time saved", abs(stats.minutesSaved - (7.0 / 40 - 4.0 / 60)) < 0.0001
             && UsageStats.duration(minutes: 200) == "3 h 20 min")
     }
 }

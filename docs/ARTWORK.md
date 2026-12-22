@@ -16,6 +16,7 @@ original artwork, drawn in code, so anyone can change it with a pull request and
 | Installer window layout | [`scripts/dmg-settings.py`](../scripts/dmg-settings.py) (dmgbuild) | Inside the DMG built by `scripts/release.sh` |
 | Menu-bar icon | [`MenuBarIcon.swift`](../app/Sources/VoiceToText/MenuBarIcon.swift) (drawn at runtime) | None |
 | Overlay pill | [`Overlay.swift`](../app/Sources/VoiceToText/Overlay.swift) | `docs/images/overlay-*.png` via `--overlay-snapshots` |
+| The window, for the website | [`MainWindow.swift`](../app/Sources/VoiceToText/MainWindow.swift), with sample data | `docs/images/window-*.png`: the `site-home` and `site-history` files from `--settings-snapshots <dir> -AppleLocale en_US`, dark as it is and light with `-NSRequiresAquaSystemAppearance YES` |
 
 ## The app icon
 
