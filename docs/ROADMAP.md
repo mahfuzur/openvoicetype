@@ -348,7 +348,7 @@ Installed CLIs are detected automatically by resolving the user's login-shell `P
   everything unlocked.
 - **Trial and free tier:** 14 days with everything, then Claude/API cleanup and Command Mode need the licence. Dictation,
   on-device cleanup, the dictionary, modes and history stay free, and nothing is ever added to dictated text.
-- **In the app:** a main window (Home with usage numbers, History, Dictionary, Modes, Pro), licence keys through Polar,
+- **In the app:** a main window (Home with usage numbers, History, Dictionary, Modes, the settings, Pro), licence keys through Polar,
   kept in the Keychain. Installs from before the paid release keep everything.
 - **Still to do, by the maintainer:** the Polar organization and product, the Apple Developer account (this reverses
   decision 3 below), the price, and the website's pricing section.

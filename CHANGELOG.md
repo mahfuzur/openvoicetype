@@ -2,14 +2,19 @@
 
 ## Unreleased
 
-**A main window.** The menu-bar icon is still the quick way in; **Open OpenVoiceType** (⌘O in its menu) now opens a
-window to look around in.
+**One window.** The menu-bar icon is still the quick way in; **Open OpenVoiceType** (⌘O in its menu) now opens a
+window to look around in, and the settings are in it too. There is no separate Settings window any more: **Settings…**
+(⌘,) opens the same window on General.
 
-- **Home:** how much you've dictated (words, time saved against typing, dictations, your streak), a chart of the last
-  14 days, how speech and cleanup are set up, and your last dictation. The counts are numbers only, in `stats.json` in
-  the app's data folder; your words are never stored.
-- **History:** the last 10 dictations with Copy and Copy Whisper's Text. Still in memory only.
-- **Dictionary** and **Modes**, the same as in Settings.
+- **Home:** how much you've dictated (words, time saved against typing, speaking speed, time spent dictating), active
+  days, your current and longest streak, and a calendar of the days you dictated (up to a year, darker for more words).
+  Also how speech and cleanup are set up, and your last dictation. The counts are numbers only, in `stats.json` in the
+  app's data folder.
+- **History:** dictations grouped by day, with search, Copy, Copy Whisper's Text and Remove. By default it's the last
+  10, in memory only, as before. **Keep history** can keep them on your Mac for a day, a week, 30 days or until you
+  clear them: a file only your account can read (`history.json` in the app's data folder, the newest 1,000). Nothing
+  is uploaded, and choosing "Until I quit" again deletes the file.
+- **Dictionary** and **Modes**, and under **Settings** in the sidebar: **General**, **Speech**, **Cleanup** and **About**.
 - ⌘V, ⌘C, ⌘X, ⌘A, ⌘Z and ⌘W now work in the app's windows (pasting an API key needed a right-click before).
 
 **Groundwork for a paid release** ([plan](docs/plans/M8-paid-release.md)). Nothing changes in a build from source or in

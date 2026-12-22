@@ -3,72 +3,13 @@ import AVFoundation
 import ServiceManagement
 import SwiftUI
 
-/// The Settings window: a toolbar with one SwiftUI pane per tab, in an `NSTabViewController`. (The SwiftUI `Settings`
-/// scene needs the SwiftUI app lifecycle, which this AppKit menu-bar app doesn't use.)
-final class SettingsWindowController: NSWindowController {
-    enum Pane: Int { case general, speech, cleanup, dictionary, modes, about }
+// The Settings panes. They're shown in the main window (`MainWindow.swift`), each under its own sidebar row; the
+// setup window and the snapshots use them too.
 
-    private let tabs = SettingsTabViewController()
-
-    init(actions: AppActions) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 500),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        super.init(window: window)
-        tabs.tabStyle = .toolbar
-        let panes: [(String, String, AnyView, CGFloat)] = [
-            ("General", "gearshape", AnyView(GeneralPane(actions: actions)), 720),
-            ("Speech", "waveform", AnyView(SpeechPane()), 400),
-            ("Cleanup", "sparkles", AnyView(CleanupPane(actions: actions)), 660),
-            ("Dictionary", "character.book.closed", AnyView(DictionaryPane()), 540),
-            ("Modes", "rectangle.3.group", AnyView(ModesPane()), 620),
-            ("About", "info.circle", AnyView(AboutPane(actions: actions)), 600),
-        ]
-        for (title, symbol, view, height) in panes {
-            let controller = NSHostingController(rootView: view.frame(width: 600, height: height))
-            let item = NSTabViewItem(viewController: controller)
-            item.label = title
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-            tabs.addTabViewItem(item)
-        }
-        window.contentViewController = tabs
-        window.title = "OpenVoiceType Settings"
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    func show(_ pane: Pane? = nil) {
-        if let pane { tabs.selectedTabViewItemIndex = pane.rawValue }
-        if window?.isVisible == false {
-            tabs.fitWindow(animate: false) // the first pane isn't "selected", so nothing else sizes the window for it
-            window?.center()
-        }
-        NSApp.activate(ignoringOtherApps: true) // an accessory app's window doesn't come forward by itself
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
-/// Resizes the window to the selected pane, keeping its top edge in place: on every tab change, and when the window
-/// opens (the first pane never gets a "did select", so without that it opened at the placeholder size, clipped).
-final class SettingsTabViewController: NSTabViewController {
-    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
-        super.tabView(tabView, didSelect: tabViewItem)
-        fitWindow(animate: view.window?.isVisible ?? false)
-    }
-
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        fitWindow(animate: false)
-    }
-
-    func fitWindow(animate: Bool) {
-        guard let window = view.window, let pane = tabView.selectedTabViewItem?.viewController?.view else { return }
-        let size = pane.fittingSize
-        guard size.width > 0, size.height > 0 else { return }
-        let content = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
-        var frame = window.frame
-        frame.origin.y += frame.height - content.height
-        frame.size = content.size
-        window.setFrame(frame, display: true, animate: animate)
+extension View {
+    /// A section footer's text, left-aligned on every line: a wide grouped form right-aligns a footer that wraps.
+    func leadingFooter() -> some View {
+        multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -214,7 +155,7 @@ struct SpeechPane: View {
                 } footer: {
                     Text("Both run on this Mac: your audio never leaves it. Apple's engine transcribes while you speak and uses "
                         + "a model macOS downloads and manages. If it's unavailable, Whisper is used.")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.caption).foregroundColor(.secondary).leadingFooter()
                 }
             }
             Section {
@@ -320,7 +261,7 @@ struct CleanupPane: View {
             } footer: {
                 Text("Cleanup removes filler words, fixes punctuation and formats lists. Off pastes Whisper's text as is. "
                     + "If a cleanup drops a number or a \u{201C}not\u{201D}, Whisper's text is pasted instead.")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).leadingFooter()
             }
             if settings.cleanupEngine == "openai" || settings.commandEngine == "openai" {
                 APIEndpointSection()
@@ -336,7 +277,7 @@ struct CleanupPane: View {
                 Text("Command Mode (\(settings.commandHotKey.label)) edits the selected text by voice, so it needs a model that "
                     + "follows instructions: Claude, or a capable API model. The selection and your instruction are sent to it."
                     + (license.isUnlocked(.commandMode) ? "" : " It's part of OpenVoiceType Pro."))
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).leadingFooter()
             }
             Section("Claude") {
                 ClaudeStatusView()
@@ -453,7 +394,7 @@ extension CleanupPane {
         } header: {
             Text("On-screen context")
         } footer: {
-            Text(screenContextFooter).font(.caption).foregroundColor(.secondary)
+            Text(screenContextFooter).font(.caption).foregroundColor(.secondary).leadingFooter()
         }
     }
 
@@ -532,7 +473,7 @@ struct APIEndpointSection: View {
             Text(isLocal ? "Runs on this Mac: the transcript stays here. Your audio never leaves the Mac."
                 : "Only the transcript text is sent to \(APIKeychain.account(baseURL)), with your key; never your audio. "
                     + "That service's terms and prices apply.")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(.secondary).leadingFooter()
         }
         .onAppear(perform: loadKey)
     }
@@ -607,7 +548,7 @@ struct DictionaryPane: View {
                 Text("Spell these exactly")
             } footer: {
                 Text("Names, products and jargon, e.g. PostgreSQL or Claude Code. Whisper and Claude both get this list.")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).leadingFooter()
             }
             Section {
                 ForEach(dictionary.replacements) { rule in
@@ -768,7 +709,7 @@ struct ModesPane: View {
             } footer: {
                 Text("Auto picks Chat for Slack and Teams, Email for Mail and Outlook, Code for editors and terminals, "
                     + "and Notes for Notes, Notion and Obsidian. Everything else uses Default.")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).leadingFooter()
             }
             Section {
                 ForEach(settings.appModes.keys.sorted { name(of: $0) < name(of: $1) }, id: \.self) { bundleID in
@@ -790,7 +731,7 @@ struct ModesPane: View {
                 Text("Your apps")
             } footer: {
                 Text("Choose the mode for an app yourself. This wins over Auto's built-in list.")
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(.caption).foregroundColor(.secondary).leadingFooter()
             }
             styleSection
         }

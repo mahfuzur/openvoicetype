@@ -133,7 +133,7 @@ enum CommandPlanner {
             }
             if let entry = lastDictation, let date = dictationDate {
                 candidates.append((date, {
-                    guard entry.target.check() == .same, let cursor = reselect(entry.shown) else { return nil }
+                    guard entry.target?.check() == .same, let cursor = reselect(entry.shown) else { return nil }
                     return .plan(CommandPlan(target: .lastDictation, text: entry.shown,
                                              session: CommandSession(target: target, original: entry.shown,
                                                                      startedAs: .lastDictation),

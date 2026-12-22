@@ -352,6 +352,15 @@ kbd {
 .card h3 { margin-top: 0; }
 .card h3::before { content: ""; display: block; width: 28px; height: 3px; margin-bottom: 16px; border-radius: 2px; background: var(--gradient); }
 
+/* The app's window: two screenshots side by side, each in the page's theme. */
+.shots-title { margin: 64px 0 0; font: 700 clamp(22px, 2.4vw, 28px)/1.2 var(--display); letter-spacing: -0.02em; }
+.shots { margin-top: 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+.shot { margin: 0; }
+.shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.shot figcaption { margin-top: 14px; color: var(--ink-2); font-size: 15px; }
+.shot figcaption strong { color: var(--ink); }
+.shots-note { margin: 18px 0 0; color: var(--ink-2); font-size: 13.5px; }
+
 .diagram-grid { margin-top: 40px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .diagram-card {
   display: grid;
@@ -530,7 +539,7 @@ tr:last-child td { border-bottom: 0; }
   .facts-inner { grid-template-columns: 1fr; }
   .facts-inner > div { border-left: 0; padding-left: 0; border-top: 1px solid var(--line); }
   .facts-inner > div:first-child { border-top: 0; }
-  .steps, .cards, .diagram-grid, .privacy, .install, .split { grid-template-columns: 1fr; }
+  .steps, .cards, .diagram-grid, .privacy, .install, .split, .shots { grid-template-columns: 1fr; }
   .doc-shell { padding: 0 16px; }
   .prose { font-size: 16px; }
   .footer-columns { grid-template-columns: 1fr 1fr; }

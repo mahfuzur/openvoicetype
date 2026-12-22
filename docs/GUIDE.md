@@ -13,9 +13,15 @@ configuration, how it works, and troubleshooting.
 | Cancel | **Esc** while recording |
 | Command Mode | **⌃⌥⇧Space**: select text, press it, say how to change it (see [Command Mode](#command-mode)) |
 | Swap the last paste | **⌃⌥Z**: undoes the paste and puts Whisper's own text there instead, or back to the cleaned text |
-| Copy an earlier dictation | Menu → **Recent Dictations** (the last 10, kept in memory only) or **Copy Last** |
-| See how much you've dictated, and your recent dictations | Menu → **Open OpenVoiceType** (⌘O) |
-| Change settings | Menu → **Settings…** (⌘,) |
+| Copy an earlier dictation | Menu → **Recent Dictations** (the last 10) or **Copy Last**; all of them are in **History** |
+| See how much you've dictated, and your history | Menu → **Open OpenVoiceType** (⌘O) |
+| Change settings | Menu → **Settings…** (⌘,): the same window, under **Settings** in its sidebar |
+
+- **One window.** Home, History, Dictionary and Modes are at the top of the sidebar; General, Speech, Cleanup and About
+  are under **Settings**. "Settings → Cleanup" in this guide means the Cleanup row there.
+- **History.** It shows your dictations by day, with search; click **⋯** on a row to copy it, or hold it for Copy
+  Whisper's Text and Remove. By default it's the last 10, in memory only, gone when you quit. **Keep history** keeps
+  them on your Mac for a day, a week, 30 days or until you clear them (see [Logs and privacy](#logs-and-privacy)).
 
 - **Where the text goes.** It goes to the app and window you started dictating in. If you switch apps or windows (or Slack
   channels) before the text is ready, it's copied instead of pasted, and the overlay says so: press ⌘V where you want it.
@@ -209,7 +215,7 @@ To use a hotkey without the app, bind `~/.local/bin/dictate` to a keyboard short
 
 `~/.config/voice-to-text/config.sh` holds the Whisper model, language, vocabulary, cleanup engine, timeouts, and on/off
 switches. Every option is documented in [scripts/config.example.sh](../scripts/config.example.sh). Everyday settings are in
-the Settings window, and they win over the config file.
+the app's window (under **Settings**), and they win over the config file.
 
 ## How it works
 
@@ -242,6 +248,10 @@ hotkey ─► note where the text should go (app, window, mode)
 - The logs rotate at 1 MB (one previous file is kept), and only you can read them.
 - The Home window's numbers (words, dictations and seconds spoken per day) are in
   `~/Library/Application Support/OpenVoiceType/stats.json`. It holds no text; delete it to start the counts again.
+- **History** is in memory only unless you choose a time under **History → Keep history**. Then your dictations
+  (Whisper's text, the cleaned text, the time and the app's name) are in `history.json` in the same folder, readable
+  only by your account, limited to the time you chose and to the newest 1,000. Nothing is uploaded. **Clear History…**
+  or choosing "Until I quit" deletes the file.
 
 ## Troubleshooting
 

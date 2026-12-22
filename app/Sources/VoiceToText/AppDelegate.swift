@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var commandSession: CommandSession?
     private var escapeKey: HotKey?
     private var lastResult: String?
-    private let history = DictationHistory()
+    private let history = DictationHistory.forApp()
     private let overlay = OverlayController()
     private var connectingWork: DispatchWorkItem?
 
@@ -26,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let license = LicenseManager.shared
     private let stats = UsageStats.shared
     private var subscriptions: Set<AnyCancellable> = []
-    private lazy var settingsWindow = SettingsWindowController(actions: actions)
     private lazy var setupWindow = SetupWindowController(actions: actions, lastResult: lastResultModel)
     private lazy var mainWindow = MainWindowController(actions: actions, history: history)
     private let lastResultModel = LastResult()
@@ -47,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             testMicrophone: { [weak self] in self?.testMicrophone() },
             testCleanup: { [weak self] sample, completion in self?.dictation.testCleanup(sample, completion: completion) },
             openSetup: { [weak self] in self?.setupWindow.show() },
-            openSettings: { [weak self] in self?.settingsWindow.show() })
+            openSettings: { [weak self] in self?.mainWindow.show(.general) })
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -111,11 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         if CommandLine.arguments.contains("--settings-window-test") {
-            // For development: opens Settings, prints the window's content size once it has settled, and quits.
-            settingsWindow.show()
+            // For development: opens the real window on its General settings, prints the window's size once it has
+            // settled, and quits.
+            mainWindow.show(.general)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                let size = self.settingsWindow.window?.contentLayoutRect.size ?? .zero
-                print("settings window \(Int(size.width))x\(Int(size.height))")
+                let size = self.mainWindow.window?.frame.size ?? .zero
+                print("main window \(Int(size.width))x\(Int(size.height)) section=general")
                 NSApp.terminate(nil)
             }
             return
@@ -534,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return squeezed(before).hasSuffix(String(shown.suffix(200)))
         }()
         guard last.wasPasted, age < 120, settings.autoPaste, AXIsProcessTrusted(), last.mode != .code,
-              last.target.check() == .same, stillThere else {
+              last.target?.check() == .same, stillThere else {
             Paster.copy(alternative)
             history.swappedLast(pasted: false)
             overlay.finish(.message("Copied \(name). Press ⌘V", isError: false), after: 2.5)
@@ -868,12 +868,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return submenu("Clean Up With: \(current)" + (settings.cleanupNeedsPro ? " (needs Pro)" : ""), menu)
     }
 
-    /// Recent Dictations: the last 10 (in memory only), each with Copy Cleaned Text and Copy Whisper's Text.
+    /// Recent Dictations: the last 10, each with Copy Cleaned Text and Copy Whisper's Text.
     private func historyMenuItem() -> NSMenuItem {
         let menu = NSMenu()
         let time = DateFormatter()
         time.timeStyle = .short
-        for entry in history.entries {
+        for entry in history.entries.prefix(DictationHistory.sessionLimit) {
             let sub = NSMenu()
             if let cleaned = entry.cleaned {
                 let copy = item(entry.guardReason == nil ? "Copy Cleaned Text" : "Copy Cleaned Text (turned down: it dropped \(entry.guardReason!))",
@@ -889,7 +889,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(submenu("\(time.string(from: entry.date))\(app): \(Self.preview(shown, 40))", sub))
         }
         menu.addItem(.separator())
-        menu.addItem(disabled("Kept in memory only, never saved to disk"))
+        if history.entries.count > DictationHistory.sessionLimit {
+            menu.addItem(item("All History…", #selector(openHistory)))
+        }
+        menu.addItem(disabled(history.retention.keepsOnDisk ? "Kept on this Mac (change it in History)"
+                              : "Kept in memory only, never saved to disk"))
         return submenu("Recent Dictations", menu)
     }
 
@@ -974,10 +978,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dictation.toggle()
     }
     @objc private func cancelDictation() { dictation.cancel() }
-    @objc private func openSettingsWindow() { settingsWindow.show() }
+    @objc private func openSettingsWindow() { mainWindow.show(.general) }
     @objc private func openMainWindow() { mainWindow.show() }
     @objc private func openLicense() { mainWindow.show(.license) }
-    @objc private func openCleanupSettings() { settingsWindow.show(.cleanup) }
+    @objc private func openHistory() { mainWindow.show(.history) }
+    @objc private func openCleanupSettings() { mainWindow.show(.cleanup) }
     @objc private func openSetup() { setupWindow.show() }
     @objc private func openUpdate() { updater.openReleasePage() }
 

@@ -18,7 +18,11 @@ enum Brand {
 }
 
 enum MainSection: String, CaseIterable, Identifiable {
-    case home, history, dictionary, modes, license
+    case home, history, dictionary, modes, general, speech, cleanup, about, license
+
+    /// The sidebar's two groups: what you use, and how the app is set up. The licence has its own card below them.
+    static let library: [MainSection] = [.home, .history, .dictionary, .modes]
+    static let settings: [MainSection] = [.general, .speech, .cleanup, .about]
 
     var id: String { rawValue }
 
@@ -28,7 +32,24 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .history: "History"
         case .dictionary: "Dictionary"
         case .modes: "Modes"
+        case .general: "General"
+        case .speech: "Speech"
+        case .cleanup: "Cleanup"
+        case .about: "About"
         case .license: "OpenVoiceType Pro"
+        }
+    }
+
+    /// The line under a pane's title.
+    var subtitle: String {
+        switch self {
+        case .dictionary: "Names and terms to spell exactly, fixes for misheard words, and snippets."
+        case .modes: "How the text is styled, chosen by the app you're dictating into."
+        case .general: "Shortcuts, the microphone, pasting and permissions."
+        case .speech: "What turns your voice into text. It runs on this Mac."
+        case .cleanup: "What tidies the text after it's transcribed."
+        case .about: "The version, updates, credits and help."
+        case .home, .history, .license: ""
         }
     }
 
@@ -38,6 +59,10 @@ enum MainSection: String, CaseIterable, Identifiable {
         case .history: "clock.arrow.circlepath"
         case .dictionary: "character.book.closed"
         case .modes: "rectangle.3.group"
+        case .general: "gearshape"
+        case .speech: "waveform"
+        case .cleanup: "sparkles"
+        case .about: "info.circle"
         case .license: "checkmark.seal"
         }
     }
@@ -47,15 +72,15 @@ final class MainNavigation: ObservableObject {
     @Published var section: MainSection = .home
 }
 
-/// The main window: Home (how much you've dictated, what's set up), History, Dictionary, Modes and the licence.
-/// The menu-bar icon stays the quick way in; this is the place to look around.
+/// The app's one window: Home (how much you've dictated, what's set up), History, Dictionary, Modes, the settings
+/// (General, Speech, Cleanup, About) and the licence. The menu-bar icon stays the quick way in.
 final class MainWindowController: NSWindowController {
     private let navigation = MainNavigation()
     private let license: LicenseManager
 
     init(actions: AppActions, history: DictationHistory, stats: UsageStats = .shared, license: LicenseManager = .shared) {
         self.license = license
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 680),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         super.init(window: window)
@@ -65,10 +90,11 @@ final class MainWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
         window.contentViewController = NSHostingController(rootView: MainView(
             navigation: navigation, actions: actions, history: history, stats: stats, license: license))
-        window.setContentSize(NSSize(width: 900, height: 620))
+        window.setContentSize(NSSize(width: 940, height: 680))
         window.minSize = NSSize(width: 820, height: 560)
         window.center()
-        window.setFrameAutosaveName("OpenVoiceTypeMainWindow")
+        // A new name: the frame saved under the old one was sized for the window before it held the settings.
+        window.setFrameAutosaveName("OpenVoiceTypeWindow")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -96,14 +122,12 @@ struct MainView: View {
                 switch navigation.section {
                 case .home: HomePane(navigation: navigation, actions: actions, history: history, stats: stats, license: license)
                 case .history: HistoryPane(history: history)
-                case .dictionary: EmbeddedPane(title: "Dictionary",
-                                               subtitle: "Names and terms to spell exactly, and fixes for words that are misheard.") {
-                    DictionaryPane()
-                }
-                case .modes: EmbeddedPane(title: "Modes",
-                                          subtitle: "How the text is styled, chosen by the app you're dictating into.") {
-                    ModesPane()
-                }
+                case .dictionary: EmbeddedPane(section: .dictionary) { DictionaryPane() }
+                case .modes: EmbeddedPane(section: .modes) { ModesPane() }
+                case .general: EmbeddedPane(section: .general) { GeneralPane(actions: actions) }
+                case .speech: EmbeddedPane(section: .speech) { SpeechPane() }
+                case .cleanup: EmbeddedPane(section: .cleanup) { CleanupPane(actions: actions) }
+                case .about: EmbeddedPane(section: .about) { AboutPane(actions: actions) }
                 case .license: LicensePane(license: license)
                 }
             }
@@ -136,10 +160,6 @@ struct MainSidebar: View {
     let actions: AppActions
     @ObservedObject var license: LicenseManager
 
-    private var sections: [MainSection] {
-        MainSection.allCases.filter { $0 != .license || license.config != nil }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 9) {
@@ -149,21 +169,32 @@ struct MainSidebar: View {
             .padding(.horizontal, 8)
             .padding(.bottom, 14)
 
-            ForEach(sections) { section in
-                SidebarRow(title: section == .license ? "Pro" : section.title, symbol: section.symbol,
-                           selected: navigation.section == section) { navigation.section = section }
-            }
+            rows(MainSection.library)
+            Text("Settings")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 16)
+                .padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+            rows(MainSection.settings)
             Spacer(minLength: 12)
             if license.config != nil {
-                SidebarLicenseCard(license: license) { navigation.section = .license }
-                    .padding(.bottom, 8)
+                SidebarLicenseCard(license: license, selected: navigation.section == .license) { navigation.section = .license }
             }
-            SidebarRow(title: "Settings…", symbol: "gearshape", selected: false) { actions.openSettings() }
         }
         .padding(.horizontal, 10)
         .padding(.top, 44) // below the window's close, minimize and zoom buttons
         .padding(.bottom, 12)
         .background(SidebarMaterial())
+    }
+
+    private func rows(_ sections: [MainSection]) -> some View {
+        ForEach(sections) { section in
+            SidebarRow(title: section.title, symbol: section.symbol, selected: navigation.section == section) {
+                navigation.section = section
+            }
+        }
     }
 }
 
@@ -197,6 +228,7 @@ struct SidebarRow: View {
 /// The licence at a glance: the trial's days, a way to buy, or a quiet "Pro".
 struct SidebarLicenseCard: View {
     @ObservedObject var license: LicenseManager
+    var selected = false
     let open: () -> Void
 
     var body: some View {
@@ -206,6 +238,8 @@ struct SidebarLicenseCard: View {
                     Image(systemName: license.state == .free ? "lock" : "checkmark.seal.fill")
                         .foregroundStyle(license.state == .free ? AnyShapeStyle(Color.secondary) : AnyShapeStyle(Brand.gradient))
                     Text(license.state.title).font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
                 }
                 switch license.state {
                 case .trial(let days):
@@ -221,7 +255,8 @@ struct SidebarLicenseCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.06)))
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(selected ? 0.10 : 0.06)))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor.opacity(selected ? 0.6 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -284,15 +319,14 @@ struct ProBadge: View {
     }
 }
 
-/// A Settings pane (a grouped form) shown inside the main window under a title.
+/// A Settings pane (a grouped form, which scrolls by itself) shown inside the main window under a title.
 struct EmbeddedPane<Content: View>: View {
-    let title: String
-    let subtitle: String
+    let section: MainSection
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: title, subtitle: subtitle)
+            PaneHeader(title: section.title, subtitle: section.subtitle)
                 .padding(.horizontal, 28)
                 .padding(.top, 34)
                 .padding(.bottom, 4)
@@ -328,28 +362,30 @@ struct HomePane: View {
 
                 LazyVGrid(columns: Self.tiles, alignment: .leading, spacing: 12) {
                     StatTile(symbol: "text.word.spacing", value: stats.totalWords.formatted(), label: "Words dictated",
-                             detail: stats.speakingWordsPerMinute.map { "at \($0) words a minute" } ?? "since you started")
+                             detail: wordsDetail)
                     StatTile(symbol: "clock", value: UsageStats.duration(minutes: stats.minutesSaved), label: "Time saved",
                              detail: "against typing it all")
-                    StatTile(symbol: "mic", value: stats.totalDictations.formatted(), label: "Dictations",
-                             detail: stats.totalDictations == 0 ? "none yet" : "about \(stats.totalWords / max(1, stats.totalDictations)) words each")
-                    StatTile(symbol: "flame", value: stats.streak == 1 ? "1 day" : "\(stats.streak) days", label: "Streak",
-                             detail: stats.streak == 0 ? "dictate today to start one" : "days in a row")
+                    StatTile(symbol: "speedometer", value: speedValue, label: "Speaking speed", detail: speedDetail)
+                    StatTile(symbol: "mic", value: UsageStats.duration(minutes: stats.totalSeconds / 60), label: "Time dictating",
+                             detail: "spoken in total")
                 }
 
-                DailyWordsChart(days: stats.recentDays(14))
+                ActivityCard(stats: stats)
 
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("How it's set up").font(.headline)
-                        setupRow("Speech", speechSummary)
+                        HStack(spacing: 8) {
+                            setupRow("Speech", speechSummary)
+                            Button("Change…") { navigation.section = .speech }
+                        }
                         Divider()
                         HStack(spacing: 8) {
                             setupRow("Cleanup", cleanupSummary)
                             if settings.cleanupNeedsPro {
                                 Button("Get Pro") { navigation.section = .license }
                             }
-                            Button("Change…") { actions.openSettings() }
+                            Button("Change…") { navigation.section = .cleanup }
                         }
                     }
                 }
@@ -366,14 +402,39 @@ struct HomePane: View {
                         }
                     }
                 }
-                Text("These counts are numbers only, kept on this Mac; your words are never stored. Time saved compares "
-                    + "speaking with typing at \(Int(UsageStats.typingWordsPerMinute)) words a minute.")
+                Text(countsNote)
                     .font(.caption).foregroundColor(.secondary)
             }
             .padding(.horizontal, 28)
             .padding(.top, 34)
             .padding(.bottom, 24)
         }
+    }
+
+    // The tiles' small print, built in steps: a long expression inside the view can be too much for the type checker
+    // of some Swift versions (see `screenContextFooter`).
+    private var wordsDetail: String {
+        let count = stats.totalDictations
+        if count == 0 { return "none yet" }
+        return "in \(count.formatted()) dictation" + (count == 1 ? "" : "s")
+    }
+
+    private var speedValue: String {
+        guard let speed = stats.speakingWordsPerMinute else { return "–" }
+        return "\(speed) wpm"
+    }
+
+    private var speedDetail: String {
+        if stats.speakingWordsPerMinute == nil { return "after 30 s of speech" }
+        return "typing is about \(Int(UsageStats.typingWordsPerMinute))"
+    }
+
+    private var countsNote: String {
+        var text: String = history.retention.keepsOnDisk
+            ? "These counts are numbers only, kept on this Mac. Your dictations are kept too, because History is set to. "
+            : "These counts are numbers only, kept on this Mac; your words are never stored. "
+        text += "Time saved compares speaking with typing at \(Int(UsageStats.typingWordsPerMinute)) words a minute."
+        return text
     }
 
     private func shortcut(_ name: String, _ keys: String, pro: Bool = false) -> some View {
@@ -429,6 +490,7 @@ struct StatTile: View {
                     .font(.system(size: 26, weight: .semibold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .frame(height: 32) // one height for every tile, whether or not its number had to shrink
                 Text(detail).font(.caption).foregroundColor(.secondary).lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -437,62 +499,157 @@ struct StatTile: View {
     }
 }
 
-/// Words per day for the last two weeks: one series, one colour, thin bars on a single baseline. The header line reads
-/// out today's count, or the day under the pointer; each bar also has a tooltip and an accessibility value.
-struct DailyWordsChart: View {
-    let days: [(date: Date, words: Int, isToday: Bool)]
-    @StoredState private var hovered: Int?
+/// The days you dictated, as a calendar: a column per week, a square per day, darker for more words (one hue, four
+/// steps). Above it: active days and streaks. The header reads out today, or the day under the pointer; each square
+/// also has a tooltip and an accessibility value.
+struct ActivityCard: View {
+    @ObservedObject var stats: UsageStats
+    @StoredState private var hovered: UsageStats.ActivityDay?
+    /// The room the calendar has, measured from the card; it decides how many weeks are shown.
+    @StoredState private var width: CGFloat = 560
     @Environment(\.colorScheme) private var scheme
 
-    private static let plotHeight: CGFloat = 96
+    private static let gap: CGFloat = 3
+    private static let minCell: CGFloat = 13
+    private static let maxCell: CGFloat = 15
+    private static let labelWidth: CGFloat = 14
+    private static let monthRow: CGFloat = 16
+    private static let steps: [Double] = [0.32, 0.54, 0.76, 1.0]
     private static let dayFormat: Date.FormatStyle = .dateTime.weekday(.wide).day().month(.abbreviated)
 
     var body: some View {
-        let peak = max(days.map(\.words).max() ?? 0, 1)
-        let shown = hovered.flatMap { days.indices.contains($0) ? days[$0] : nil } ?? days.last
         Card {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Words a day").font(.headline)
-                    Text("last 14 days").foregroundColor(.secondary)
+                    Text("Activity").font(.headline)
                     Spacer()
-                    if let shown {
-                        Text((shown.isToday ? "Today" : shown.date.formatted(Self.dayFormat))
-                            + " · \(shown.words.formatted()) word\(shown.words == 1 ? "" : "s")")
-                            .foregroundColor(.secondary)
-                            .monospacedDigit()
-                    }
+                    Text(readout).foregroundColor(.secondary).monospacedDigit()
                 }
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                        VStack(spacing: 6) {
-                            ZStack(alignment: .bottom) {
-                                Color.clear // the whole column is the hover target, not just the bar
-                                UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-                                    .fill(Brand.bar(scheme).opacity(hovered == nil || hovered == index ? 1 : 0.45))
-                                    .frame(maxWidth: 20)
-                                    .frame(height: day.words == 0 ? 0 : max(3, Self.plotHeight * CGFloat(day.words) / CGFloat(peak)))
-                            }
-                            .frame(height: Self.plotHeight)
-                            .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.15)).frame(height: 1) }
-                            Text(day.date.formatted(.dateTime.weekday(.narrow)))
-                                .font(.system(size: 10, weight: day.isToday ? .bold : .regular))
-                                .foregroundColor(day.isToday ? .primary : .secondary)
+                HStack(alignment: .top, spacing: 32) {
+                    figure(stats.activeDays, stats.activeDays == 1 ? "active day" : "active days")
+                    figure(stats.streak, stats.streak == 1 ? "day in a row" : "days in a row")
+                    figure(stats.longestStreak, stats.longestStreak == 1 ? "day, longest streak" : "days, longest streak")
+                }
+                calendar(width: width)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { area in
+                        Color.clear
+                            .onAppear { width = area.size.width }
+                            .onChange(of: area.size.width) { width = $0 }
+                    })
+                HStack(spacing: 5) {
+                    if stats.activeDays == 0 {
+                        Text("Each day you dictate fills a square.").foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Text("Less").foregroundColor(.secondary)
+                    ForEach(0..<5) { level in
+                        RoundedRectangle(cornerRadius: 3).fill(color(level: level)).frame(width: 11, height: 11)
+                    }
+                    Text("More").foregroundColor(.secondary)
+                }
+                .font(.caption)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var readout: String {
+        let today = stats.weeks(1).flatMap { $0 }.compactMap { $0 }.last
+        guard let day = hovered ?? today else { return "" }
+        return (day.isToday ? "Today" : day.date.formatted(Self.dayFormat)) + " · " + Self.words(day.words)
+    }
+
+    private static func words(_ count: Int) -> String { "\(count.formatted()) word\(count == 1 ? "" : "s")" }
+
+    private func figure(_ value: Int, _ label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(value.formatted()).font(.system(size: 22, weight: .semibold, design: .rounded))
+            Text(label).foregroundColor(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// As many weeks as fit (up to a year), sized so the columns fill the width.
+    private func calendar(width: CGFloat) -> some View {
+        let room = max(0, width - Self.labelWidth - Self.gap)
+        let count = min(53, max(4, Int((room + Self.gap) / (Self.minCell + Self.gap))))
+        let cell = min(Self.maxCell, (room - Self.gap * CGFloat(count - 1)) / CGFloat(count))
+        let weeks = stats.weeks(count)
+        let peak = max(1, weeks.flatMap { $0 }.compactMap { $0?.words }.max() ?? 1)
+        let symbols = Self.weekdaySymbols
+        return HStack(alignment: .top, spacing: Self.gap) {
+            VStack(spacing: Self.gap) {
+                Color.clear.frame(height: Self.monthRow - Self.gap)
+                ForEach(0..<7, id: \.self) { row in
+                    Text(row % 2 == 1 ? symbols[row] : "")
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                        .frame(width: Self.labelWidth, height: cell, alignment: .leading)
+                }
+            }
+            .accessibilityHidden(true)
+            ForEach(Array(weeks.enumerated()), id: \.offset) { index, week in
+                VStack(spacing: Self.gap) {
+                    Text(Self.monthLabel(week, first: index == 0))
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                        .frame(width: cell, height: Self.monthRow - Self.gap, alignment: .leading)
+                        .accessibilityHidden(true)
+                    ForEach(0..<7, id: \.self) { row in
+                        if let day = week[row] {
+                            square(day, level: Self.level(day.words, peak: peak), size: cell)
+                        } else {
+                            Color.clear.frame(width: cell, height: cell)
                         }
-                        .frame(maxWidth: .infinity)
-                        .contentShape(Rectangle())
-                        .onHover { inside in hovered = inside ? index : (hovered == index ? nil : hovered) }
-                        .help("\(day.date.formatted(Self.dayFormat)): \(day.words.formatted()) words")
-                        .accessibilityElement()
-                        .accessibilityLabel(day.date.formatted(Self.dayFormat))
-                        .accessibilityValue("\(day.words) words")
                     }
-                }
-                if peak <= 1 && (days.map(\.words).max() ?? 0) == 0 {
-                    Text("Nothing dictated in the last two weeks yet.").font(.caption).foregroundColor(.secondary)
                 }
             }
         }
+    }
+
+    private func square(_ day: UsageStats.ActivityDay, level: Int, size: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(color(level: level))
+            .overlay(RoundedRectangle(cornerRadius: 3)
+                .strokeBorder(Color.primary.opacity(hovered == day ? 0.8 : day.isToday ? 0.45 : 0), lineWidth: 1))
+            .frame(width: size, height: size)
+            .onHover { inside in hovered = inside ? day : (hovered == day ? nil : hovered) }
+            .help("\(day.date.formatted(Self.dayFormat)): \(Self.words(day.words))")
+            .accessibilityElement()
+            .accessibilityLabel(day.date.formatted(Self.dayFormat))
+            .accessibilityValue(Self.words(day.words))
+    }
+
+    /// 0 for a day without dictation, then 1 to 4 by the share of the busiest day shown.
+    static func level(_ words: Int, peak: Int) -> Int {
+        guard words > 0 else { return 0 }
+        return min(4, max(1, Int((Double(words) / Double(max(1, peak)) * 4).rounded(.up))))
+    }
+
+    /// The empty square is a grey; the others are one blue in four strengths. All sit on the card's opaque background.
+    private func color(level: Int) -> Color {
+        level == 0 ? Color.primary.opacity(scheme == .dark ? 0.09 : 0.07) : Brand.bar(scheme).opacity(Self.steps[level - 1])
+    }
+
+    /// Short weekday names in the calendar's order ("S", "M", …).
+    private static var weekdaySymbols: [String] {
+        let calendar = Calendar.current
+        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        return (0..<7).map { symbols[(calendar.firstWeekday - 1 + $0) % 7] }
+    }
+
+    /// The month's short name above the column where it starts (and above the first column).
+    private static func monthLabel(_ week: [UsageStats.ActivityDay?], first: Bool) -> String {
+        let calendar = Calendar.current
+        let days = week.compactMap { $0?.date }
+        guard let start = days.first else { return "" }
+        if let firstOfMonth = days.first(where: { calendar.component(.day, from: $0) == 1 }) {
+            return firstOfMonth.formatted(.dateTime.month(.abbreviated))
+        }
+        // The first column gets a label only when the next month doesn't start in the following columns' way.
+        return first && calendar.component(.day, from: start) <= 14 ? start.formatted(.dateTime.month(.abbreviated)) : ""
     }
 }
 
@@ -500,12 +657,34 @@ struct DailyWordsChart: View {
 
 struct HistoryPane: View {
     @ObservedObject var history: DictationHistory
+    @ObservedObject private var settings = AppSettings.shared
+    @StoredState private var search = ""
+    @StoredState private var confirmingClear = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                PaneHeader(title: "History",
-                           subtitle: "Your last 10 dictations. They're kept in memory only and are gone when you quit.")
+                PaneHeader(title: "History", subtitle: subtitle)
+                Card {
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Keep history").font(.headline)
+                            Text(retentionNote).font(.caption).foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 8)
+                        Picker("Keep history", selection: Binding(
+                            get: { history.retention },
+                            set: {
+                                settings.historyRetention = $0
+                                history.setRetention($0)
+                            })) {
+                            ForEach(HistoryRetention.allCases) { Text($0.title).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
                 if history.entries.isEmpty {
                     Card {
                         VStack(spacing: 8) {
@@ -518,8 +697,41 @@ struct HistoryPane: View {
                         .padding(.vertical, 28)
                     }
                 } else {
-                    ForEach(history.entries) { entry in
-                        Card { HistoryEntryView(entry: entry, compact: false) }
+                    HStack(spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                            TextField("Search", text: $search, prompt: Text("Search your dictations")).textFieldStyle(.plain)
+                            if !search.isEmpty {
+                                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.plain).foregroundColor(.secondary).help("Clear the search")
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary.opacity(0.10)))
+                        Button("Clear History…") { confirmingClear = true }
+                    }
+                    let groups = Self.groups(of: history.entries, matching: search)
+                    if groups.isEmpty {
+                        Text("No dictation contains \u{201C}\(search)\u{201D}.").foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity).padding(.vertical, 20)
+                    }
+                    ForEach(groups, id: \.day) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(Self.title(of: group.day))
+                                .font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
+                                .padding(.leading, 4)
+                                .accessibilityAddTraits(.isHeader)
+                            VStack(spacing: 0) {
+                                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
+                                    if index > 0 { Divider().padding(.leading, 86) }
+                                    HistoryRow(entry: entry) { history.remove(entry.id) }
+                                }
+                            }
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08)))
+                        }
                     }
                 }
             }
@@ -527,6 +739,135 @@ struct HistoryPane: View {
             .padding(.top, 34)
             .padding(.bottom, 24)
         }
+        .confirmationDialog("Clear all history?", isPresented: $confirmingClear) {
+            Button("Clear History", role: .destructive) { history.clear() }
+        } message: {
+            Text(history.retention.keepsOnDisk ? "Every dictation listed here is removed, and the file is deleted."
+                : "Every dictation listed here is removed.")
+        }
+    }
+
+    private var subtitle: String {
+        switch history.retention {
+        case .session: "Your last \(DictationHistory.sessionLimit) dictations. They're kept in memory only and are gone when you quit."
+        case .day: "Your dictations from the last day, kept on this Mac."
+        case .week: "Your dictations from the last week, kept on this Mac."
+        case .month: "Your dictations from the last 30 days, kept on this Mac."
+        case .forever: "Your dictations, kept on this Mac until you clear them."
+        }
+    }
+
+    private var retentionNote: String {
+        guard history.retention.keepsOnDisk else {
+            return "Nothing is written to disk. Choose a time to keep your dictations after you quit."
+        }
+        return "Kept in a file in the app's folder on this Mac that only your account can read. Nothing is uploaded or "
+            + "synced. The newest \(DictationHistory.diskLimit.formatted()) are kept; \u{201C}Until I quit\u{201D} deletes the file."
+    }
+
+    /// The entries that contain the search words, newest first, grouped by day.
+    static func groups(of entries: [DictationHistory.Entry], matching search: String,
+                       calendar: Calendar = .current) -> [(day: Date, entries: [DictationHistory.Entry])] {
+        let wanted = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shown = wanted.isEmpty ? entries : entries.filter {
+            $0.shown.localizedCaseInsensitiveContains(wanted) || $0.raw.localizedCaseInsensitiveContains(wanted)
+                || $0.appName.localizedCaseInsensitiveContains(wanted)
+        }
+        var groups: [(day: Date, entries: [DictationHistory.Entry])] = []
+        for entry in shown {
+            let day = calendar.startOfDay(for: entry.date)
+            if groups.last?.day == day {
+                groups[groups.count - 1].entries.append(entry)
+            } else {
+                groups.append((day, [entry]))
+            }
+        }
+        return groups
+    }
+
+    private static func title(of day: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(day) { return "Today" }
+        if calendar.isDateInYesterday(day) { return "Yesterday" }
+        let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: Date())
+        return day.formatted(sameYear ? .dateTime.weekday(.wide).day().month(.wide)
+                             : .dateTime.weekday(.wide).day().month(.wide).year())
+    }
+}
+
+/// One dictation in the list: the time, the text, where it went, and (under the pointer) Copy and Remove.
+struct HistoryRow: View {
+    let entry: DictationHistory.Entry
+    let remove: () -> Void
+    @StoredState private var hovering = false
+    @StoredState private var copied = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(entry.date.formatted(date: .omitted, time: .shortened))
+                .font(.caption).monospacedDigit().foregroundColor(.secondary)
+                .frame(width: 62, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.shown)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundColor(.secondary)
+                        .help(entry.guardReason.map { "The cleanup dropped \($0)" } ?? "")
+                }
+            }
+            HStack(spacing: 8) {
+                if copied { Text("Copied").font(.caption).foregroundColor(.secondary) }
+                Menu {
+                    Button("Copy") { copy(entry.shown) }
+                    if let other = entry.alternative {
+                        Button(entry.showingRaw ? "Copy the Cleaned Text" : "Copy Whisper's Text") { copy(other) }
+                    }
+                    Divider()
+                    Button("Remove from History", role: .destructive, action: remove)
+                } label: {
+                    Image(systemName: "ellipsis")
+                } primaryAction: {
+                    copy(entry.shown)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Click to copy; hold for more")
+                .accessibilityLabel("Copy, or more actions")
+            }
+            .opacity(hovering || copied ? 1 : 0.35)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Copy") { copy(entry.shown) }
+            if let other = entry.alternative {
+                Button(entry.showingRaw ? "Copy the Cleaned Text" : "Copy Whisper's Text") { copy(other) }
+            }
+            Divider()
+            Button("Remove from History", role: .destructive, action: remove)
+        }
+    }
+
+    private var detail: String {
+        var parts: [String] = []
+        if !entry.appName.isEmpty { parts.append(entry.appName) }
+        if entry.mode != .default, entry.mode.title.caseInsensitiveCompare(entry.appName) != .orderedSame {
+            parts.append(entry.mode.title)
+        }
+        if entry.guardReason != nil { parts.append("Whisper's text was kept") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
     }
 }
 

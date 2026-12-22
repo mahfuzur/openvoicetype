@@ -249,7 +249,7 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   - Accessibility shows the paste still right before the cursor (where the app doesn't say: only within 30 s).
   
   Otherwise it copies. Whisper's version is the post-processed `raw` from the result file. `DictationHistory` keeps the last
-  10 in memory only.
+  10 in memory only, unless the user chose to keep history (see "One window").
 - **`Paster` restores only the latest paste.** A swap during the restore window reuses the pending snapshot, which is the
   user's clipboard. With nothing to restore it writes the plain text back, so no dead provider promise is left.
 - **A watchdog in `ScriptRun`** terminates `refine` after 45 s (and `transcribe` after 120 s), so a hung CLI can't leave a
@@ -427,13 +427,38 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Developer modes** (any `--flag`) use `MemoryLicenseStore` and no stats file, so snapshots and self-tests can't start
   the trial or touch the real key. Reset a real one with `security delete-generic-password -s "OpenVoiceType licence"`
   (once per stored item).
-- **`MainWindow.swift`:** Home, History, Dictionary, Modes, Pro. `UsageStats` keeps per-day numbers only (`stats.json`, 0600).
-  `--settings-snapshots` renders `main-*.png` with sample data for each licence state; add
-  `-NSRequiresAquaSystemAppearance YES` for the light appearance.
+- **`MainWindow.swift`:** Home, History, Dictionary, Modes, the settings and Pro (see "One window"). `UsageStats` keeps
+  per-day numbers only (`stats.json`, 0600). `--settings-snapshots` renders `main-*.png` with sample data for each
+  licence state; add `-NSRequiresAquaSystemAppearance YES` for the light appearance.
 - **Gotcha:** an offscreen snapshot draws a translucent colour with nothing behind it as opaque (a 10% separator came out
   white). Put such shapes over an opaque background.
 - **Gotcha:** an accessory app has no Edit menu, so ⌘V did nothing in its text fields. `AppDelegate.editMenu()` installs
   a main menu that is never shown, for the key equivalents.
+
+## One window
+
+- **There is no Settings window.** `MainWindowController` is the app's only window besides setup. Its sidebar has
+  Home, History, Dictionary and Modes, then a "Settings" group (General, Speech, Cleanup, About: the panes in
+  `SettingsPanes.swift`, each in an `EmbeddedPane`), then the licence card. Menu → Settings… (⌘,) is
+  `mainWindow.show(.general)`; Cleanup Settings… is `.cleanup`. "Settings → Cleanup" in messages and docs means that row.
+- A pane is a grouped `Form` that scrolls by itself, so it needs no fixed height. A footer that wraps is right-aligned
+  in a wide form: end it with `.leadingFooter()`.
+- **Home:** four tiles (words, time saved, speaking speed, time dictating) and `ActivityCard`: active days, the
+  current and longest streak, and a calendar from `UsageStats.weeks(_:)` (a column per week, as many as fit, up to 53).
+  One hue in four steps by the share of the busiest day shown (`ActivityCard.level`), on the card's opaque background.
+- **History** (`HistoryPane`, `HistoryRow`): grouped by day (`HistoryPane.groups`), with search, copy and remove.
+  - `HistoryRetention` (`AppSettings.historyRetention`): `session` is the default and writes nothing: the last 10, in
+    memory. `day`, `week`, `month` and `forever` also write `history.json` in the app's data folder (0600 from its
+    first byte, replaced with `rename`), limited by age and to the newest 1,000 (`diskLimit`).
+  - Back to `session`, Clear History, or an empty list deletes the file; so does a launch with keeping off.
+  - An entry read back from the file has no `PasteTarget`: `history.last` skips it, so the swap key and Command Mode
+    only ever act on a dictation of this session.
+  - Developer modes get no file (`DictationHistory.forApp`). Tests: `historyChecks` in `LogicSelfTest.swift`.
+  - Any change to what is kept must also change the pane's own note, the README's Privacy section, `docs/GUIDE.md`
+    and `docs/index.html`.
+- The website's window screenshots (`docs/images/window-*.png`) are the `site-home` and `site-history` snapshots:
+  `--settings-snapshots <dir> -AppleLocale en_US`, once as it is (dark) and once with
+  `-NSRequiresAquaSystemAppearance YES`. In zsh pass the flags literally: an unquoted variable isn't split into words.
 
 ## Commands
 
@@ -475,7 +500,7 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   `app/Resources/AppIcon.icns`, `app/Resources/dmg-background.tiff` and `docs/images/app-icon.png`. Never use SF Symbols in
   the app icon (license); the menu-bar icon stays still and monochrome, with a red dot only while working.
 - `VoiceToText --settings-snapshots <dir>`: renders every Settings pane and the setup window to PNGs.
-  `--settings-window-test` opens the real Settings window, prints its content size and quits (the first pane must fit).
+  `--settings-window-test` opens the real window on General, prints its size and quits.
 - `./scripts/preview-site.sh [--serve]`: the website (https://openvoicetype.mahfuzur.com/, GitHub Pages from
   `master` `/docs` with the custom domain in `docs/CNAME`, GitHub's built-in Jekyll). Builds `docs/` with the `github-pages` gem (installed into
   `app/build/site/vendor`) and runs `scripts/check-site.mjs`: links, images and `#anchors` resolve, links to GitHub point at
@@ -533,11 +558,11 @@ The menu-bar app (`app/Sources/VoiceToText/`) records in-process and runs `dicta
   (details in the trust release section). `PasteTarget.swift`, `DictationHistory.swift`, `APIKeychain.swift` (API keys per
   host in the login Keychain) and `LogicSelfTest.swift` belong to it. Command Mode is `SelectionReader.swift` and
   `CommandMode.swift` (planner, session, plan).
-- `AppDelegate.swift`: the status item and short menu (mode, cleanup engine, microphone, Settings…, Set Up…), sounds, and
+- `AppDelegate.swift`: the status item and short menu (mode, cleanup engine, microphone, Open OpenVoiceType, Settings…, Set Up…), sounds, and
   reacting to setting changes (hotkey, overlay, S1-mini server, model reload).
 - `AppSettings.swift`: every setting (`ObservableObject`, UserDefaults, the old keys), shared by the menu, the windows and `Dictation`.
-- `SettingsWindow.swift`: `NSTabViewController` (toolbar style) with SwiftUI panes: General, Speech, Cleanup, Dictionary,
-  Modes, About. `SettingsComponents.swift`: model rows, Claude status, the hotkey recorder. `SetupWindow.swift`: first-run setup.
+- `SettingsPanes.swift`: the SwiftUI panes General, Speech, Cleanup, Dictionary, Modes and About, shown in the main
+  window (`MainWindow.swift`). `SettingsComponents.swift`: model rows, Claude status, the hotkey recorder. `SetupWindow.swift`: first-run setup.
 - `ModelManager.swift`: the model catalog (pinned Hugging Face URLs, sizes, SHA-256) and downloads with progress, resume and a
   checksum check. A resumed download finishes with HTTP 206, so any 2xx counts as success. `BundledHelpers.swift`: the
   helper copies described above. `ClaudeCLI.swift`: find, version, `auth status`, install/sign in. `Updater.swift`: daily GitHub release check.

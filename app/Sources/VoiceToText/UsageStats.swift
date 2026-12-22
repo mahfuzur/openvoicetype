@@ -83,12 +83,44 @@ final class UsageStats: ObservableObject {
         return count
     }
 
-    /// The last `count` days, oldest first, with each day's words.
-    func recentDays(_ count: Int) -> [(date: Date, words: Int, isToday: Bool)] {
+    /// Days with at least one dictation.
+    var activeDays: Int { days.count }
+
+    /// The longest run of days in a row with a dictation (within the days that are kept).
+    var longestStreak: Int {
+        var best = 0
+        var run = 0
+        var previous: Date?
+        for date in days.keys.sorted().compactMap(date(fromKey:)) {
+            if let previous, let next = calendar.date(byAdding: .day, value: 1, to: previous),
+               calendar.isDate(next, inSameDayAs: date) {
+                run += 1
+            } else {
+                run = 1
+            }
+            best = max(best, run)
+            previous = date
+        }
+        return best
+    }
+
+    /// One square of the activity calendar.
+    struct ActivityDay: Equatable {
+        let date: Date
+        let words: Int
+        let isToday: Bool
+    }
+
+    /// The last `count` weeks as columns of a calendar, oldest first and ending with this week. Each column is that
+    /// week's seven days in the calendar's own order (Sunday or Monday first); a day after today is nil.
+    func weeks(_ count: Int) -> [[ActivityDay?]] {
         let today = calendar.startOfDay(for: now())
-        return (0..<count).reversed().compactMap { back in
-            guard let day = calendar.date(byAdding: .day, value: -back, to: today) else { return nil }
-            return (day, days[key(day)]?.words ?? 0, back == 0)
+        guard let thisWeek = calendar.dateInterval(of: .weekOfYear, for: today)?.start else { return [] }
+        return (0..<max(0, count)).reversed().map { back in
+            (0..<7).map { offset in
+                guard let day = calendar.date(byAdding: .day, value: offset - 7 * back, to: thisWeek), day <= today else { return nil }
+                return ActivityDay(date: day, words: days[key(day)]?.words ?? 0, isToday: day == today)
+            }
         }
     }
 
@@ -106,6 +138,12 @@ final class UsageStats: ObservableObject {
     private func key(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    private func date(fromKey key: String) -> Date? {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
     private func save() {
