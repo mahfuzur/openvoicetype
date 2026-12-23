@@ -123,7 +123,7 @@ enum SettingsSnapshots {
         let store = LicenseConfig(organizationID: "00000000-0000-4000-8000-000000000000",
                                   storeURL: URL(string: "https://example.com/buy")!,
                                   portalURL: URL(string: "https://example.com/portal"),
-                                  apiBase: URL(string: "https://example.invalid")!, price: "$29")
+                                  apiBase: URL(string: "https://example.invalid")!, price: "$29.99")
         func license(_ values: [String: String], daysAgo: Int = 0) -> LicenseManager {
             var values = values
             values["firstSeen"] = String(Int(Date().addingTimeInterval(-Double(daysAgo) * 86_400).timeIntervalSince1970))
@@ -193,6 +193,7 @@ enum SettingsSnapshots {
             ("main-7-general", main(.general, license([:], daysAgo: 5)), size),
             ("main-8-speech", main(.speech, license([:], daysAgo: 5)), size),
             ("main-9-cleanup", main(.cleanup, license([:], daysAgo: 5)), size),
+            ("main-9b-cleanup-free", main(.cleanup, license([:], daysAgo: 30)), size),
             ("main-10-about", main(.about, license(["key": "OVT-SAMPLE", "activation": "a", "displayKey": "****-7F3A"])), size),
             // For the website and the README (docs/ARTWORK.md): a community build, so no licence card.
             ("site-home", main(.home, community), CGSize(width: 940, height: 860)),

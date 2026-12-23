@@ -313,15 +313,67 @@ enum LogicSelfTest {
     private static func licenseChecks(_ report: (String, Bool, String) -> Void) {
         func check(_ name: String, _ passed: Bool) { report(name, passed, "") }
         let store = LicenseConfig(organizationID: "org", storeURL: URL(string: "https://example.com/buy")!, portalURL: nil,
-                                  apiBase: URL(string: "https://example.invalid")!, price: "$29")
+                                  apiBase: URL(string: "https://example.invalid")!, price: "$29.99")
         var clock = Date(timeIntervalSince1970: 1_800_000_000)
         let day = 86_400.0
 
         check("license: no store is a community build",
               LicenseManager(config: nil, store: MemoryLicenseStore()).state == .community
               && LicenseManager(config: nil, store: MemoryLicenseStore()).isUnlocked(.commandMode))
-        check("license: an install from before the paid release keeps everything",
-              LicenseManager(config: store, store: MemoryLicenseStore(), existingInstall: true).state == .earlyAdopter)
+        // Earlier users: the store names the day "before the paid release" ends.
+        var dated = store
+        dated.earlyCutoff = LicenseConfig.day("2027-02-01")
+        let cutoff = dated.earlyCutoff ?? .distantPast
+        func firstState(_ config: LicenseConfig, earlierUse: Date?) -> LicenseState {
+            LicenseManager(config: config, store: MemoryLicenseStore(), earlierUse: earlierUse, now: { clock }).state
+        }
+        check("license: the cut-off is a day in UTC", cutoff.timeIntervalSince1970 == 1_801_440_000
+            && LicenseConfig.day("2027-2-1") == nil && LicenseConfig.day("2027-13-01") == nil && LicenseConfig.day("soon") == nil)
+        check("license: a day the month doesn't have isn't a cut-off",
+              LicenseConfig.day("2027-02-30") == nil && LicenseConfig.day("2027-02-29") == nil
+              && LicenseConfig.day("2027-04-31") == nil && LicenseConfig.day("2027-00-10") == nil
+              && LicenseConfig.day("2028-02-29") != nil && LicenseConfig.day("2027-12-31") != nil)
+        check("license: an install from before the cut-off keeps everything",
+              firstState(dated, earlierUse: cutoff - day) == .earlyAdopter
+              && firstState(dated, earlierUse: .distantPast) == .earlyAdopter)
+        check("license: an old version installed after the cut-off gets the trial",
+              firstState(dated, earlierUse: cutoff) == .trial(daysLeft: LicenseConfig.trialDays)
+              && firstState(dated, earlierUse: cutoff + 30 * day) == .trial(daysLeft: LicenseConfig.trialDays))
+        check("license: a new install is never an earlier one",
+              firstState(dated, earlierUse: nil) == .trial(daysLeft: LicenseConfig.trialDays)
+              && firstState(store, earlierUse: nil) == .trial(daysLeft: LicenseConfig.trialDays))
+        check("license: without a cut-off every earlier install counts", firstState(store, earlierUse: clock) == .earlyAdopter)
+        let earlyStore = MemoryLicenseStore()
+        _ = LicenseManager(config: dated, store: earlyStore, earlierUse: cutoff - day, now: { clock })
+        check("license: it's decided once, at the first launch",
+              LicenseManager(config: dated, store: earlyStore, earlierUse: nil, now: { clock + 400 * day }).state == .earlyAdopter)
+        let folders = FileManager.default.temporaryDirectory.appendingPathComponent("license-selftest-\(UUID().uuidString)")
+        let older = folders.appendingPathComponent("older")
+        let newer = folders.appendingPathComponent("newer")
+        for folder in [older, newer] { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try? FileManager.default.setAttributes([.creationDate: cutoff - 90 * day], ofItemAtPath: older.path)
+        let dates = InstallEvidence.firstUse(in: [newer, folders.appendingPathComponent("missing"), older])
+        check("license: the first use is the oldest folder's date",
+              dates.map { abs($0.timeIntervalSince(cutoff - 90 * day)) < 2 } == true
+              && InstallEvidence.firstUse(in: [folders.appendingPathComponent("missing")]) == nil)
+        // Who ran it before: saved settings, or a Whisper model when setup never saved them (a CLI install, "Later").
+        let none = [folders.appendingPathComponent("missing")]
+        check("license: a Mac with settings or a model ran it before, a bare one didn't",
+              InstallEvidence.earlierUse(settingsSaved: false, modelInstalled: false, in: [older]) == nil
+              && InstallEvidence.earlierUse(settingsSaved: true, modelInstalled: false, in: [older]) == dates
+              && InstallEvidence.earlierUse(settingsSaved: false, modelInstalled: true, in: [older]) == dates
+              && InstallEvidence.earlierUse(settingsSaved: false, modelInstalled: true, in: none) == .distantPast)
+        let whisper = folders.appendingPathComponent("models/whisper")
+        try? FileManager.default.createDirectory(at: whisper, withIntermediateDirectories: true)
+        let emptyFolder = InstallEvidence.hasWhisperModel(in: whisper)
+        try? Data().write(to: whisper.appendingPathComponent("ggml-large-v3-turbo-q5_0.bin.part"))
+        let partOnly = InstallEvidence.hasWhisperModel(in: whisper)
+        try? Data().write(to: whisper.appendingPathComponent("ggml-large-v3-turbo-q5_0.bin"))
+        check("license: a finished Whisper model counts, a download in progress doesn't",
+              !emptyFolder && !partOnly && InstallEvidence.hasWhisperModel(in: whisper)
+              && !InstallEvidence.hasWhisperModel(in: folders.appendingPathComponent("missing"))
+              && InstallEvidence.whisperDirectory.standardizedFileURL == ModelCatalog.whisperDirectory.standardizedFileURL)
+        try? FileManager.default.removeItem(at: folders)
 
         let memory = MemoryLicenseStore()
         let api = ScriptedLicenseAPI()
@@ -336,10 +388,10 @@ enum LogicSelfTest {
         check("license: a clock set back doesn't lengthen the trial", manager.state == .trial(daysLeft: LicenseConfig.trialDays))
         clock += 60 * day + day
         manager.refresh()
-        check("license: after the trial the Pro features lock", manager.state == .free && !manager.isUnlocked(.commandMode)
-            && !manager.isUnlocked(.aiCleanup))
+        check("license: after the trial the Pro features lock", manager.state == .free
+            && ProFeature.allCases.count == 3 && ProFeature.allCases.allSatisfy { !manager.isUnlocked($0) })
         check("license: a relaunch doesn't restart the trial",
-              LicenseManager(config: store, store: memory, api: api, existingInstall: true, now: { clock }).state == .free)
+              LicenseManager(config: store, store: memory, api: api, earlierUse: .distantPast, now: { clock }).state == .free)
 
         manager.activate("  WRONG-KEY ")
         check("license: a wrong key changes nothing", manager.state == .free && manager.notice?.isError == true)

@@ -100,9 +100,11 @@ final class AppSettings: ObservableObject {
     @Published var screenContextExcluded: [String: String] {
         didSet { defaults.set(screenContextExcluded, forKey: "screenContextExcluded") }
     }
-    /// It applies now: it's on, and the engine cleaning up is Claude or the API (the on-device engines never get it).
+    /// It applies now: it's on, Pro is unlocked, and the engine cleaning up is Claude or the API (the on-device
+    /// engines never get it). Without Pro nothing on screen is read; the switch keeps its position for later.
     var usesScreenContext: Bool {
         screenContext && refine && ["claude", "openai"].contains(effectiveCleanupEngine)
+            && LicenseManager.shared.isUnlocked(.screenContext)
     }
 
     /// The cleanup engine dictation uses now. It's the chosen one, except that Claude and the API need Pro: once the

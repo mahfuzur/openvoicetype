@@ -5,6 +5,10 @@ import Security
 /// The store a release build sells through, read from the bundle's Info.plist (`build-app.sh` writes the keys from
 /// `OVT_POLAR_ORG`, `OVT_STORE_URL`, …). A build without them, which is every build from source, is a **community
 /// build**: nothing is locked and nothing about licences is shown or sent.
+///
+/// What is sold (docs/plans/M8-paid-release.md, decided 2026-12-22): one payment of $29.99 for 3 Macs, a 14-day trial
+/// that asks for no card, refunds within 14 days. The price and the 3 Macs are set on the Polar product; the numbers
+/// here are only what the app says about them.
 struct LicenseConfig: Equatable {
     /// The Polar organization the licence keys belong to. Not a secret: every client sends it.
     let organizationID: String
@@ -13,10 +17,18 @@ struct LicenseConfig: Equatable {
     /// Where a customer lists their keys and frees a device.
     let portalURL: URL?
     let apiBase: URL
-    /// Shown on the buy button, e.g. "$29".
+    /// Shown on the buy button, e.g. "$29.99".
     let price: String
+    /// People who used OpenVoiceType before it was sold keep everything, for good. This is where "before" ends: an
+    /// install first set up before this moment counts (`OVT_EARLY_CUTOFF`, a day, taken as 00:00 UTC). Without it,
+    /// every earlier install counts.
+    var earlyCutoff: Date?
 
     static let trialDays = 14
+    /// How many Macs one licence can be active on at a time (the activation limit of the Polar product).
+    static let macs = 3
+    /// How long after buying a refund is given, no questions asked.
+    static let refundDays = 14
     /// A licence is checked again this long after the last successful check, when the Mac is online.
     static let revalidateAfter: TimeInterval = 7 * 86_400
 
@@ -31,17 +43,68 @@ struct LicenseConfig: Equatable {
         return LicenseConfig(organizationID: organization, storeURL: store,
                              portalURL: value("OVTPortalURL").flatMap(URL.init(string:)),
                              apiBase: value("OVTLicenseAPI").flatMap(URL.init(string:)) ?? URL(string: "https://api.polar.sh")!,
-                             price: value("OVTPrice") ?? "")
+                             price: value("OVTPrice") ?? "", earlyCutoff: value("OVTEarlyCutoff").flatMap(day))
     }()
+
+    /// "2027-02-01" as the start of that day in UTC, or nil for anything else, a day the month doesn't have included
+    /// ("2027-02-30" would otherwise roll over into March).
+    static func day(_ text: String) -> Date? {
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 3, text.count == 10, let year = parts[0], let month = parts[1], let day = parts[2]
+        else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+        guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
+        let back = calendar.dateComponents([.year, .month, .day], from: date)
+        return back.year == year && back.month == month && back.day == day ? date : nil
+    }
 }
 
-/// What needs OpenVoiceType Pro once the trial is over. Everything else (dictation with Whisper or Apple's engine,
-/// cleanup on this Mac, the dictionary, modes, the swap key) stays free.
+/// When this Mac first ran OpenVoiceType, as far as the folders it leaves behind can tell: the earliest creation date
+/// of the app's data, log and config folders. It decides whether an install is from before the paid release
+/// (`LicenseConfig.earlyCutoff`). Only dates are read, never a file's contents.
+enum InstallEvidence {
+    static var places: [URL] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return ["Library/Application Support/OpenVoiceType", "Library/Logs/voice-to-text", ".config/voice-to-text"]
+            .map(home.appendingPathComponent)
+    }
+
+    static func firstUse(in places: [URL] = InstallEvidence.places) -> Date? {
+        places.compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.creationDate] as? Date }.min()
+    }
+
+    /// When this Mac first ran OpenVoiceType, for the first launch of a store build: nil for a new install. Saved
+    /// settings or a Whisper model mean it ran here before. Both are needed: setup saves `setupCompleted` only when
+    /// "Done" is pressed, and it never opens when a model is already there (installed by the CLI, or after "Later").
+    /// The folders say since when; with none left to date it by, the install gets the benefit of the doubt.
+    static func earlierUse(settingsSaved: Bool, modelInstalled: Bool, in places: [URL] = InstallEvidence.places) -> Date? {
+        guard settingsSaved || modelInstalled else { return nil }
+        return firstUse(in: places) ?? .distantPast
+    }
+
+    /// The Whisper models' folder (`ModelCatalog.whisperDirectory`, spelled out because this file is also compiled
+    /// on its own by scripts/test-license.sh).
+    static var whisperDirectory: URL {
+        places[0].appendingPathComponent("models/whisper")
+    }
+
+    /// A finished Whisper model is there (a download in progress has another extension).
+    static func hasWhisperModel(in directory: URL = InstallEvidence.whisperDirectory) -> Bool {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return names.contains { $0.hasPrefix("ggml-") && $0.hasSuffix(".bin") }
+    }
+}
+
+/// What needs OpenVoiceType Pro once the trial is over. Everything else stays free: dictation with Whisper or Apple's
+/// engine, cleanup on this Mac, the dictionary, snippets, modes and your own styles for them, history, the swap key.
 enum ProFeature: CaseIterable {
     /// Cleanup by Claude or an API endpoint.
     case aiCleanup
     /// Editing the selection by voice.
     case commandMode
+    /// The window's title and the text around the cursor as a spelling hint for the online cleanup.
+    case screenContext
 }
 
 enum LicenseState: Equatable {
@@ -125,7 +188,8 @@ enum LicenseError: Error, Equatable {
         case .refused(let detail):
             "This key can't be activated on another Mac"
                 + (detail.isEmpty ? "." : ": \(detail.prefix(140)).")
-                + " If it's at its device limit, free a Mac in the licence portal first."
+                + " A key works on \(LicenseConfig.macs) Macs at a time: if it's at its device limit, free a Mac in the "
+                + "licence portal first."
         case .unavailable(let detail):
             "Couldn't reach the licence service (\(detail.prefix(120))). Nothing changed; try again in a moment."
         }
@@ -215,8 +279,12 @@ final class LicenseManager: ObservableObject {
     /// run can't start the trial or read the key on a maintainer's Mac.
     static let shared: LicenseManager = {
         let developerRun = CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+        // Read when the app starts, before setup could download a model on a new Mac.
+        let earlierUse = InstallEvidence.earlierUse(
+            settingsSaved: UserDefaults.standard.object(forKey: "setupCompleted") != nil,
+            modelInstalled: InstallEvidence.hasWhisperModel())
         return LicenseManager(config: .bundled, store: developerRun ? MemoryLicenseStore() : KeychainLicenseStore(),
-                              existingInstall: UserDefaults.standard.object(forKey: "setupCompleted") != nil)
+                              earlierUse: earlierUse)
     }()
 
     let config: LicenseConfig?
@@ -229,19 +297,28 @@ final class LicenseManager: ObservableObject {
     private let api: LicenseAPI?
     private let now: () -> Date
 
-    /// - Parameter existingInstall: this Mac already ran OpenVoiceType before this copy's first launch. Such an install
-    ///   predates the paid release and keeps everything it had.
-    init(config: LicenseConfig?, store: LicenseStore, api: LicenseAPI? = nil, existingInstall: Bool = false,
+    /// - Parameter earlierUse: when this Mac first ran OpenVoiceType, if it did before this copy's first launch (nil
+    ///   for a new install). An install from before the store's cut-off date predates the paid release and keeps
+    ///   everything, for good. It's decided once, at the first launch of a store build, and never looked at again.
+    init(config: LicenseConfig?, store: LicenseStore, api: LicenseAPI? = nil, earlierUse: Date? = nil,
          now: @escaping () -> Date = Date.init) {
         self.config = config
         self.store = store
         self.now = now
         self.api = api ?? config.map { PolarAPI(base: $0.apiBase, organizationID: $0.organizationID) }
-        if config != nil, store.string("firstSeen") == nil {
+        if let config, store.string("firstSeen") == nil {
             store.set(Self.stamp(now()), for: "firstSeen")
-            if existingInstall { store.set("1", for: "earlyAdopter") }
+            if Self.isEarly(earlierUse, cutoff: config.earlyCutoff) { store.set("1", for: "earlyAdopter") }
         }
         refresh()
+    }
+
+    /// An earlier install counts as "before the paid release" when it's older than the cut-off, or when the store
+    /// names no cut-off.
+    static func isEarly(_ earlierUse: Date?, cutoff: Date?) -> Bool {
+        guard let earlierUse else { return false }
+        guard let cutoff else { return true }
+        return earlierUse < cutoff
     }
 
     func isUnlocked(_ feature: ProFeature) -> Bool { state.isPro }

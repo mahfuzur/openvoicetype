@@ -414,11 +414,26 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 
 ## Paid release (M8, see docs/plans/M8-paid-release.md)
 
-- **A community build is the default.** Without `OVT_POLAR_ORG` and `OVT_STORE_URL` at build time (`build-app.sh` writes them
-  to Info.plist as `OVTPolarOrganization`, `OVTStoreURL`, also `OVTPortalURL`, `OVTPrice`, `OVTLicenseAPI`),
-  `LicenseConfig.bundled` is nil: nothing is locked, the Pro pane is hidden, and no licence code talks to anything.
-- **`LicenseManager`** (`Licensing.swift`): community, early supporter (an install from before the first store build),
-  trial (14 days, counted from `firstSeen` in the Keychain), free, licensed. `isUnlocked(.aiCleanup | .commandMode)`.
+- **What is sold** (settled 2026-12-22): $29.99 once for 3 Macs, no launch discount; a 14-day trial with no card;
+  refunds within 14 days; Polar (Starter plan, an individual account). Pro is Claude/API cleanup, Command Mode and
+  on-screen context. Snippets, mode styles, the dictionary, history and on-device cleanup stay free.
+  `LicenseConfig.trialDays`, `.macs` and `.refundDays` are what the app *says*; the price and the 3 Macs are set on
+  the Polar product.
+- **A community build is the default.** A store build needs `OVT_POLAR_ORG`, `OVT_STORE_URL` and `OVT_EARLY_CUTOFF`
+  together at build time; `build-app.sh` stops when only some are set (a half-set build would ship unlocked). It writes
+  them to Info.plist as `OVTPolarOrganization`, `OVTStoreURL`, `OVTEarlyCutoff`, also `OVTPortalURL`, `OVTPrice`
+  (default `$29.99`), `OVTLicenseAPI`. Without them `LicenseConfig.bundled` is nil: nothing is locked, the Pro pane is
+  hidden, and no licence code talks to anything. `release.yml` passes them from repository variables.
+- **`LicenseManager`** (`Licensing.swift`): community, early supporter, trial (14 days, counted from `firstSeen` in
+  the Keychain), free, licensed. `isUnlocked(.aiCleanup | .commandMode | .screenContext)`.
+  - **Early supporters keep everything for good, up to a cut-off date.** At the first launch of a store build, and
+    only then: saved settings (`setupCompleted`) or a Whisper model mean the app ran here before
+    (`InstallEvidence.earlierUse`; setup saves `setupCompleted` only on "Done" and is skipped when a model is already
+    there, so the model check is needed), and `InstallEvidence.firstUse()` (the
+    earliest creation date of the app's data, log and config folders) says since when. Before `OVT_EARLY_CUTOFF`
+    (a day, 00:00 UTC) it's an early supporter; an old free version installed after it gets the trial. Settings with
+    no folder left count as early. **Never change the cut-off after the first store release.**
+  - On-screen context without Pro reads nothing (`AppSettings.usesScreenContext`); the switch keeps its position.
   - Locked cleanup doesn't fail: `AppSettings.effectiveCleanupEngine` gives Apple's model, else S1-mini, else "none", and the
     chosen engine is kept. `usesS1`/`usesAPI`/`usesApple` follow the effective engine; menu checkmarks follow the choice.
   - `PolarAPI` posts to `/v1/customer-portal/license-keys/{activate,validate,deactivate}` with no token. Only a 404 from
