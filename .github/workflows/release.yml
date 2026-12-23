@@ -4,6 +4,9 @@ name: Release
 # Signing uses the secrets that exist (see scripts/release.sh): SIGN_P12, SIGN_P12_PASSWORD and SIGN_IDENTITY for the
 # release certificate (scripts/make-release-cert.sh) or a Developer ID; NOTARY_APPLE_ID, NOTARY_TEAM_ID and
 # NOTARY_PASSWORD to notarize a Developer ID build.
+# The store (docs/plans/M8-paid-release.md) comes from repository variables, none of them secret: OVT_POLAR_ORG,
+# OVT_STORE_URL and OVT_EARLY_CUTOFF (all three, or the build stops), and optionally OVT_PORTAL_URL and OVT_PRICE.
+# With none of them set the release is a community build, as every release has been so far.
 on:
   push:
     tags: ["v*"]
@@ -35,6 +38,11 @@ jobs:
           NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
           NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
           NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          OVT_POLAR_ORG: ${{ vars.OVT_POLAR_ORG }}
+          OVT_STORE_URL: ${{ vars.OVT_STORE_URL }}
+          OVT_EARLY_CUTOFF: ${{ vars.OVT_EARLY_CUTOFF }}
+          OVT_PORTAL_URL: ${{ vars.OVT_PORTAL_URL }}
+          OVT_PRICE: ${{ vars.OVT_PRICE }}
         run: |
           command -v cmake || brew install cmake
           ./scripts/release.sh "$GITHUB_REF_NAME"
