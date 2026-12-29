@@ -228,8 +228,11 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   - The online check uses the endpoint's host and is skipped for localhost.
 - **Logs:**
   - `LOG_TEXT` defaults to off (`VTT_LOG_TEXT` from Settings → About).
-  - `log_maintain()` runs on every command. It rotates `dictate.log` and `error.log` at `LOG_MAX_KB`, removes `raw:`/`cleaned:`
-    lines while text logging is off, and sets 0600.
+  - `log_maintain()` runs on every command except `transcribe`. It rotates `dictate.log` and `error.log` at `LOG_MAX_KB`,
+    removes `raw:`/`cleaned:` lines while text logging is off, and sets 0600. `transcribe` is on the wait after the key
+    is released, and the app's key-press commands (`whisper-server start` or `transcribe-stream`, and `refine`) did it
+    seconds earlier. A `transcribe` run on its own leaves all three to the next command: a new caller that runs only
+    `transcribe` gets no log maintenance.
   - `umask 077` for everything the script writes.
 - **Paste target:**
   - `PasteTarget.capture()` runs when recording starts: pid, focused window (`AXUIElement`), its title, and whether the
