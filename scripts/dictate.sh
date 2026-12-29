@@ -364,11 +364,14 @@ load_dictionary() {
   [[ -f "$DICTIONARY_FILE" ]] || return 0
   local line from to
   while IFS= read -r line || [[ -n "$line" ]]; do
-    line="$(trim "$line")"
+    trim_var "$line"
+    line="$TRIMMED"
     [[ -z "$line" || "$line" == \#* ]] && continue
     if [[ "$line" == *"=>"* ]]; then
-      from="$(trim "${line%%=>*}")"
-      to="$(trim "${line#*=>}")"
+      trim_var "${line%%=>*}"
+      from="$TRIMMED"
+      trim_var "${line#*=>}"
+      to="$TRIMMED"
       [[ -n "$from" && -n "$to" ]] || continue
       REPLACEMENTS+="$from"$'\t'"$to"$'\n'
       DICT_TERMS+=("$to")
@@ -382,6 +385,13 @@ trim() {
   local value="$1"
   value="${value#"${value%%[![:space:]]*}"}"
   printf '%s' "${value%"${value##*[![:space:]]}"}"
+}
+
+# The same, left in TRIMMED instead of printed: `$(trim ...)` starts a subshell, and the dictionary is read on every
+# launch (about 1 ms per line). No nameref, so /bin/bash 3.2 runs it.
+trim_var() {
+  TRIMMED="${1#"${1%%[![:space:]]*}"}"
+  TRIMMED="${TRIMMED%"${TRIMMED##*[![:space:]]}"}"
 }
 
 # The <screen> block of the user message, from CONTEXT_FILE: what is on screen around the cursor (title up to 200
@@ -507,7 +517,8 @@ vocabulary() {
   terms+=("${DICT_TERMS[@]+"${DICT_TERMS[@]}"}")
   local out=()
   for term in "${terms[@]+"${terms[@]}"}"; do
-    term="$(trim "$term")"
+    trim_var "$term"
+    term="$TRIMMED"
     [[ -z "$term" || "$seen" == *",$term,"* ]] && continue
     seen+="$term,"
     out+=("$term")
