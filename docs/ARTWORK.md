@@ -11,7 +11,7 @@ original artwork, drawn in code, so anyone can change it with a pull request and
 
 | Piece | Where it's drawn | Files it produces |
 |---|---|---|
-| App icon | `drawIcon` in [`scripts/make-artwork.swift`](../scripts/make-artwork.swift) | `app/Resources/AppIcon.icns`, `docs/images/app-icon.png` |
+| App icon | `drawIcon` in [`scripts/make-artwork.swift`](../scripts/make-artwork.swift) | `app/Resources/AppIcon.icns`, `docs/images/app-icon.png` (512 px: the README, this page and link previews), `docs/images/app-icon-144.png` (the website's favicon and logos) |
 | Installer background | `drawBackground` in the same script | `app/Resources/dmg-background.tiff` (1x and 2x) |
 | Installer window layout | [`scripts/dmg-settings.py`](../scripts/dmg-settings.py) (dmgbuild) | Inside the DMG built by `scripts/release.sh` |
 | Menu-bar icon | [`MenuBarIcon.swift`](../app/Sources/VoiceToText/MenuBarIcon.swift) (drawn at runtime) | None |
@@ -84,8 +84,8 @@ The blue and violet are the overlay's colours, so the icon, the overlay and the 
    ```
 3. Check the result: the previews are in `$TMPDIR/vtt-artwork/`; `./scripts/build-app.sh --install` shows the new icon;
    `./scripts/release.sh v0.0.0-test` builds a DMG to open.
-4. Commit the generated files (`app/Resources/*`, `docs/images/app-icon.png`) with the script change, and add before and
-   after images to the pull request.
+4. Commit the generated files (`app/Resources/*`, `docs/images/app-icon.png`, `docs/images/app-icon-144.png`) with the
+   script change, and add before and after images to the pull request.
 
 **Rules**
 - **Keep it original.** Don't use Apple's SF Symbols in the app icon (their license doesn't allow symbols in app icons or

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the built documentation site (scripts/preview-site.sh runs it): every link and image between pages resolves,
 // every #section exists, the links the site sends to GitHub (assets/site.js) point at files that exist in the repository,
-// and no page loads anything from another host.
+// no page loads anything from another host, and the favicon and logos are small files.
 //
 // Usage: node scripts/check-site.mjs <built site> <repository root>
 
@@ -15,6 +15,9 @@ if (!site || !repoRoot) {
 }
 const problems = [];
 const pages = [];
+// The favicon, and an <img> drawn at up to this many CSS pixels, may weigh this much.
+const smallImagePx = 96;
+const smallImageBytes = 40000;
 
 // Every page in the site's layout, which says its base URL and its source file (Archify's diagram pages are generated,
 // and checked by render-diagrams.sh).
@@ -81,6 +84,24 @@ for (const page of pages) {
     if (/^(https?:)?\/\//i.test(value)) problems.push(`${label}: <${tag} ${name}> loads from another host: ${value}`);
   }
   if (/@import|url\(\s*["']?https?:/i.test(html)) problems.push(`${label}: CSS loads from another host`);
+
+  // A small picture must be a small file: the favicon and the logos are on every page and load before anything is
+  // scrolled to (the 512 px app icon was 170 KB behind a 28 px logo; docs/images/app-icon-144.png is for these).
+  const heavy = new Set(); // reported once per page, however many tags use the file
+  for (const m of html.matchAll(/<(img|link)\b[^>]*>/gi)) {
+    const small = m[1].toLowerCase() === "link"
+      ? /\srel="icon"/i.test(m[0])
+      : Number((m[0].match(/\swidth="(\d+)"/i) || [])[1] || Infinity) <= smallImagePx;
+    const value = (m[0].match(/\s(?:href|src)="([^"]+)"/i) || [])[1];
+    if (!small || !value || heavy.has(value) || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(value)) continue;
+    const file = builtFile(new URL(value.replace(/&amp;/g, "&"), pageUrl).pathname); // a missing file is reported below
+    const bytes = file ? fs.statSync(file).size : 0;
+    if (bytes > smallImageBytes) {
+      heavy.add(value);
+      problems.push(`${label}: ${value} is ${bytes} bytes; a favicon or a picture drawn at ${smallImagePx} px or less ` +
+        `may be ${smallImageBytes} (use images/app-icon-144.png for the logo)`);
+    }
+  }
 
   for (const m of html.matchAll(/<([a-z]+)\b[^>]*?\s(href|src)="([^"]*)"/gi)) {
     const [, tag, , raw] = m;
