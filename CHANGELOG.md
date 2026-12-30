@@ -95,6 +95,8 @@ download from us.
 - The overlay no longer animates while it's hidden. From launch until the first dictation, or all day with the overlay
   switched off, the unseen pill kept pulsing and counting, for a few percent of a core (up to about 11% measured). It
   now uses under 0.1%. One visible change: a pill appears at its full size, where it sometimes grew while fading in.
+- Transcription starts about 50 ms sooner after you stop speaking. When the speech server is already running, the
+  script now uses it right away, where it took a lock and checked it over again before every dictation.
 
 ## 0.5.0 (2026-09-25)
 
