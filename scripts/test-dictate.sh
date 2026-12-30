@@ -75,6 +75,16 @@ check "result file: engine" "$(json engine "$rf")" claude
 out="$(printf 'please send the report by friday' | CLAUDE_PRESTART=off bash "$D" refine)"
 check "one-shot Claude" "$? $out" "0 PLEASE SEND THE REPORT BY FRIDAY"
 
+# Claude Code's advisor tool is switched off for every call, pre-started and one-shot: a user's own setting adds it
+# even with --tools "", and the model then thinks before a plain rewrite. The stand-in must not inherit the switch.
+advisor="$STATE/advisor-test"
+rm -f "$advisor"
+printf 'please send the report by friday' | env -u CLAUDE_CODE_DISABLE_ADVISOR_TOOL FAKE_CLAUDE_ADVISOR="$advisor" \
+  bash "$D" refine >/dev/null
+printf 'please send the report by friday' | env -u CLAUDE_CODE_DISABLE_ADVISOR_TOOL FAKE_CLAUDE_ADVISOR="$advisor" \
+  CLAUDE_PRESTART=off bash "$D" refine >/dev/null
+check "advisor tool off: pre-started and one-shot" "$(tr '\n' ' ' <"$advisor")" "1 1 "
+
 # The CLI's options are probed once per binary: a second run keeps the cache.
 cache="$STATE/claude-options"
 before="$(mtime "$cache")"
@@ -97,6 +107,11 @@ cf="$STATE/command-test.json"
 printf '{"target":"selection","original":"hello world"}' >"$cf"
 out="$(printf 'make it louder' | VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
 check "command" "$? $out" "0 HELLO WORLD [MAKE IT LOUDER]"
+rm -f "$advisor"
+printf 'make it louder' | env -u CLAUDE_CODE_DISABLE_ADVISOR_TOOL FAKE_CLAUDE_ADVISOR="$advisor" VTT_COMMAND_FILE="$cf" \
+  bash "$D" command >/dev/null
+check "advisor tool off: a command" "$(tr '\n' ' ' <"$advisor")" "1 "
+rm -f "$advisor"
 check "command: result engine" "$(json engine "$rf")" claude
 out="$(printf 'make it louder' | FAKE_MODE=limit VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
 check "command at the limit" "$? [$out] $(json error "$rf")" "3 [] limit"

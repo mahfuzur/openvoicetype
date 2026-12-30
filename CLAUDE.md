@@ -71,6 +71,7 @@ This is implemented in `refine()` in `scripts/dictate.sh`:
 ```bash
 env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CODE_MAX_RETRIES=1 \
   CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1 DISABLE_AUTOUPDATER=1 ENABLE_CLAUDEAI_MCP_SERVERS=false \
+  CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1 \
   claude -p --model haiku --tools "" --strict-mcp-config --no-session-persistence --safe-mode --disable-slash-commands \
   --output-format json --system-prompt-file "$FILE" <<< "<transcript>$RAW</transcript>"
 ```
@@ -118,6 +119,13 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Gotcha:** Haiku uses extended thinking by default. With the long prompt, a cleanup took 30 s and 2,500 thinking tokens.
   `MAX_THINKING_TOKENS=0` (config `CLAUDE_THINKING_TOKENS`) brings it back to about 5 s with equal eval quality.
   `--effort low` does *not* disable thinking.
+- **Gotcha (advisor tool):** a user who set `advisorModel` in Claude Code gets its advisor tool attached to every `-p`
+  call, even with `--tools ""` and `--safe-mode`. That is 1,600 more input tokens, and with the tool present Haiku 5.5
+  thinks before a plain rewrite whatever `MAX_THINKING_TOKENS` says (a 110-word cleanup: 5.6 s and about 540 thinking
+  tokens, against 3.4 s and none; measured 2026-12-30). `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` keeps it out. The name
+  is from the CLI itself, not its docs: if cleanups get slow again, look at `input_tokens` and `thinking_tokens` in
+  the CLI's JSON first. Low effort (`CLAUDE_CODE_EFFORT_LEVEL=low`) was measured too: it only helped short texts
+  while the tool was attached, and nothing once it was gone.
 - Never copy text from VoiceInk's prompts (it's GPL-3); ours are written from scratch.
 - **Eval:** `evals/run.py [--model sonnet] [--cleanup claude|s1|openai] [--case ID] [--runs N] [--e2e]`. The 25 cases are in
   `evals/cases.json` (category formatting or safety), and reports

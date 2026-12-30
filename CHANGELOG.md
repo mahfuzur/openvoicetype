@@ -89,6 +89,10 @@ download from us.
 
 **Less waiting, and less work in the background.**
 
+- Cleanup with Claude is faster for anyone who uses Claude Code's advisor (the `advisorModel` setting). Claude Code
+  attached that tool to every cleanup too, which made the model think before a plain rewrite: a 110-word dictation
+  took 5.6 s where it now takes 3.4 s, and each cleanup sends about 1,600 fewer tokens. Without that setting nothing
+  changes.
 - A long dictionary no longer slows every dictation. The script read it with one subprocess per line, each time it
   started (three times per dictation). With 200 lines that was about 0.34 s of the wait after you stop speaking, and
   about 0.08 s with 50.
