@@ -126,6 +126,26 @@ out="$(printf 'make it louder' | snip env VTT_COMMAND_FILE="$cf" bash "$D" comma
 check "snippet: not in a command" "$? $out" "0 MY ADDRESS [MAKE IT LOUDER]"
 rm -f "$cf"
 
+# The dictionary: plain lines are vocabulary, "heard => wanted" lines are replacements (and "wanted" is vocabulary too).
+# The file is as an editor on Windows might leave it: CRLF line ends, tabs and spaces around the terms and the arrow,
+# comments, an empty line, a pair with an empty side (skipped), a term twice, and no newline after the last line.
+df="$SANDBOX/dictionary.txt"
+printf '# names and fixes\r\n  Kubernetes  \r\n\tpost gres \t=>\t  Postgres  \r\nshivon=>Siobhan\r\n\r\nnothing =>   \r\n => Orphan\r\nKubernetes\r\n   # an indented comment\r\ngrpc =>  gRPC' >"$df"
+dict() { DICTIONARY_FILE="$df" "$@"; }
+rm -f "$dump"
+out="$(printf "we moved shivon's post gres tables to GRPC on kubernetes" | dict env VTT_VOCAB=' Alpha , Beta ,Alpha' FAKE_CLAUDE_DUMP="$dump" bash "$D" refine)"
+check "dictionary: replacements after the cleanup" "$? $out" "0 WE MOVED Siobhan'S Postgres TABLES TO gRPC ON KUBERNETES"
+# The stream message is one JSON line: decode it before looking inside.
+message="$(perl -MJSON::PP -ne 'print eval { decode_json($_)->{message}{content} } // $_' "$dump")"
+check "dictionary: vocabulary trimmed, once each, in order" "$(grep '<vocabulary>' <<<"$message")" \
+  "<vocabulary>Alpha, Beta, Kubernetes, Postgres, Siobhan, gRPC</vocabulary>"
+check "dictionary: no carriage return reaches the model" "$(grep -c $'\r' <<<"$message")" 0
+out="$(printf "we moved shivon's post gres tables to GRPC on kubernetes" | dict env VTT_REFINE=off bash "$D" refine)"
+check "dictionary: replacements with cleanup off" "$? $out" "0 we moved Siobhan's Postgres tables to gRPC on kubernetes"
+out="$(printf 'nothing was sent to the orphan account' | dict env VTT_REFINE=off bash "$D" refine)"
+check "dictionary: a pair with an empty side is skipped" "$? $out" "0 nothing was sent to the orphan account"
+rm -f "$dump"
+
 # On-screen context: the app's file becomes a <screen> block for the online engine. Tags in it are neutralized, the
 # lengths are capped (200, 1,500 before the cursor, 500 after), only its size is logged, and a command doesn't get it.
 xf="$STATE/result-context-test.json"
