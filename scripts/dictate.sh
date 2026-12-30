@@ -63,6 +63,9 @@ WHISPER_SERVER="${WHISPER_SERVER:-on}"
 WHISPER_PORT="${WHISPER_PORT:-8179}"
 WHISPER_IDLE_MINUTES="${WHISPER_IDLE_MINUTES:-10}"
 WHISPER_SERVER_TIMEOUT="${WHISPER_SERVER_TIMEOUT:-60}"
+# How long a local server (Whisper, S1-mini) may take to load its model, in whole seconds, before its start counts as
+# failed. The first launch of the app's builds compiles the GPU shaders: 10-20 s.
+SERVER_START_TIMEOUT="${SERVER_START_TIMEOUT:-30}"
 LANGUAGE="${LANGUAGE:-en}"
 VOCAB="${VOCAB:-}"
 CLAUDE_MODEL="${VTT_CLAUDE_MODEL:-${CLAUDE_MODEL:-haiku}}"
@@ -1033,14 +1036,14 @@ srv_start() {
   fi
   rmdir "$lock" 2>/dev/null || true
   touch "$(srv_file "$name" used)"
-  # bash's own clock (whole seconds): two `now_ms` per pass would start perl twice just to count to 30.
-  deadline=$((SECONDS + 30))
+  # bash's own clock (whole seconds): two `now_ms` per pass would start perl twice just to count the seconds.
+  deadline=$((SECONDS + SERVER_START_TIMEOUT))
   while ((SECONDS < deadline)); do
     srv_healthy "$name" && return 0
     srv_running "$name" || { log "ERROR $name exited (see $LOG_DIR/$name.log)"; return 1; }
     sleep 0.1
   done
-  log "ERROR $name did not become ready in 30 s"
+  log "ERROR $name did not become ready in $SERVER_START_TIMEOUT s"
   return 1
 }
 

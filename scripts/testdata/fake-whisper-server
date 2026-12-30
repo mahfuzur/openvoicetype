@@ -1,13 +1,17 @@
 #!/usr/bin/env perl
 # A stand-in for whisper-server, for scripts/test-dictate.sh: it takes the real one's arguments (only --port is read),
-# answers GET /health with {"status":"ok"} and POST /inference with a fixed sentence, and loads nothing.
+# answers GET /health with {"status":"ok"} and POST /inference with a fixed sentence, and loads nothing. It stands in
+# for llama-server (S1-mini) as well: any POST gets the same answer, so give it the JSON as FAKE_WHISPER_TEXT.
 #   FAKE_WHISPER_GATE=<file>   doesn't listen until the file exists: a model that is still loading (the real server
 #                              opens its port only after the model is in memory)
-#   FAKE_WHISPER_TEXT=<text>   the transcript (default "Hello from the server.")
+#   FAKE_WHISPER_TEXT=<text>   the answer to a POST (default "Hello from the server.")
 #   FAKE_WHISPER_SECONDS=<n>   exits by itself after n seconds (default 600), so a killed test leaves nothing behind
-# dictate.sh only trusts a pid whose program is called whisper-server (srv_running), and a script runs under its
-# interpreter's name. So run it with a perl of that name (a symlink on macOS, a copy on Linux), as the tests do with a
-# copy of this file whose first line names that perl:
+#   FAKE_WHISPER_HANG=on       takes a POST and never answers it (GET /health still answers): an inference that hangs
+#   FAKE_WHISPER_POSTS=<file>  one line per POST received, so a test can count them
+# All of these are read when it starts.
+# dictate.sh only trusts a pid whose program is called whisper-server or llama-server (srv_running), and a script runs
+# under its interpreter's name. So run it with a perl of that name (a symlink on macOS, a copy on Linux), as the tests
+# do with a copy of this file whose first line names that perl:
 #   <dir>/whisper-server scripts/testdata/fake-whisper-server --port 18179
 use strict;
 use warnings;
@@ -21,6 +25,7 @@ if (my $gate = $ENV{FAKE_WHISPER_GATE}) { select(undef, undef, undef, 0.05) unti
 my $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $port, Listen => 16, ReuseAddr => 1)
   or die "fake-whisper-server: port $port: $!\n";
 $SIG{PIPE} = 'IGNORE';
+my @held;
 while (my $client = $server->accept) {
   my ($head, $length) = ('', 0);
   while (my $line = <$client>) {
@@ -33,6 +38,11 @@ while (my $client = $server->accept) {
   while ($length > 0) {
     my $got = read($client, my $buffer, $length > 65536 ? 65536 : $length) or last;
     $length -= $got;
+  }
+  if ($head !~ m{^GET }) {
+    if (my $posts = $ENV{FAKE_WHISPER_POSTS}) { open my $log, '>>', $posts or die "$posts: $!\n"; print $log "POST\n"; close $log; }
+    # Kept open and never answered; the loop goes on, so /health still answers.
+    if (($ENV{FAKE_WHISPER_HANG} || '') eq 'on') { push @held, $client; next; }
   }
   my $body = $head =~ m{^GET /health} ? '{"status":"ok"}' : ($ENV{FAKE_WHISPER_TEXT} || 'Hello from the server.') . "\n";
   print $client "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ", length($body),

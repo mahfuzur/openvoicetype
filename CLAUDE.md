@@ -153,7 +153,8 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   `srv_signature`, and `/health` answers. That is every `transcribe` after the key is released (the server was started
   at the key press), and it saves about 50 ms and 11 of 41 process launches per dictation. Keep all three checks: a live pid
   alone would bring back a stale server, or post to one that is still loading. `srv_running` reads the pid with `read`
-  and the wait loop counts with bash's `SECONDS`, so neither starts a process just to do that.
+  and the wait loop counts with bash's `SECONDS`, so neither starts a process just to do that. The wait ends after
+  `SERVER_START_TIMEOUT` (30, whole seconds, so 29-30 s), or at once when the server exits.
 
 ## Self-contained app, setup and releases (M4, see docs/plans/M4-app-and-install.md)
 
@@ -175,7 +176,7 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - **Gotcha:** the bundled servers compile their Metal shaders on first launch: 10 s (Whisper) to 19 s (llama) once, then
   0.3–0.6 s. macOS caches it per binary and location, so every re-signed or moved build pays it again (e.g. launched
   from the DMG, then moved to Applications). The app warms both servers after a model
-  download and whenever the helpers change (`warmedHelpers`), and `srv_start` waits up to 30 s.
+  download and whenever the helpers change (`warmedHelpers`), and `srv_start` waits up to 30 s (`SERVER_START_TIMEOUT`).
 - `srv_start` restarts a running server whose binary (path, size and date) or model differs from the wanted one
   (`<name>.signature` state file): a model change, or an updated app whose old servers would keep running the old binary.
 - `transcribe_wav` reads the length from the WAV header (`wav_seconds`, Perl). Without it `soxi` was required, and a Mac without
@@ -472,8 +473,10 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - `./scripts/dictate.sh selftest`: runs speech synthesized with `say` (Linux: espeak-ng) through Whisper and Claude, with no mic or paste. Run it after any pipeline change.
 - `scripts/test-dictate.sh`: the app contract (`refine` exit codes and result file, pre-started and one-shot Claude, limit,
   offline, `command`, the online check, server pid checks, `srv_start`, log rotation) against `scripts/testdata/fake-claude`,
-  in a temporary HOME. The `server start:` cases run `scripts/testdata/fake-whisper-server` on a free port, under a perl
-  named `whisper-server` (the pid check goes by the program's name). No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
+  in a temporary HOME. The `server start:`, `transcribe:` and `s1 server` cases run `scripts/testdata/fake-whisper-server`
+  on a free port, under a perl named `whisper-server` or `llama-server` (the pid check goes by the program's name). Its
+  switches (`FAKE_WHISPER_GATE`, `_HANG`, `_POSTS`, `_SECONDS`) are read when it starts, so stop it before changing one.
+  No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
 - `scripts/test-app.sh`: the built app's pipeline end to end (macOS only). `VoiceToText --pipeline-selftest <report>`
   (`PipelineSelfTest.swift`) sends recordings through `Dictation.process(recording:)`: the same code as a dictation or
   a command after the key press, with the bundled `dictate.sh`, minus the microphone, the speech server and pasting.

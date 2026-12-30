@@ -11,7 +11,14 @@ set -uo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 D="$REPO_DIR/scripts/dictate.sh"
 SANDBOX="$(mktemp -d)"
-trap 'rm -rf "$SANDBOX"' EXIT
+# The stand-in servers of the `server start:` cases are stopped too, should a failed case leave one running (by
+# dictate.sh itself, which only stops a process that is its own server).
+cleanup() {
+  if declare -F srv >/dev/null; then srv whisper-server stop >/dev/null 2>&1; fi
+  if declare -F s1 >/dev/null; then s1 s1-server stop >/dev/null 2>&1; fi
+  rm -rf "$SANDBOX"
+}
+trap cleanup EXIT
 export HOME="$SANDBOX/home" TMPDIR="$SANDBOX/tmp" XDG_RUNTIME_DIR="$SANDBOX/run"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME VTT_CONFIG
 export VTT_CLAUDE_BIN="$REPO_DIR/scripts/testdata/fake-claude" VTT_QUIET=on
@@ -314,20 +321,29 @@ kill "$server" "$other" 2>/dev/null
 wait 2>/dev/null
 
 # srv_start against a stand-in server (scripts/testdata/fake-whisper-server), on a free port. The "binary" on PATH is
-# a copy of it whose interpreter is a perl called whisper-server (named as above, for the pid check).
-srv_bin="$SANDBOX/server-bin" srv_perl="$SANDBOX/perl/whisper-server"
+# a copy of it whose interpreter is a perl called whisper-server (named as above, for the pid check); llama-server,
+# for S1-mini's server, is made the same way.
+srv_bin="$SANDBOX/server-bin"
 mkdir -p "$srv_bin" "$SANDBOX/perl"
-if [[ "$(uname -s)" == Linux ]]; then cp "$(command -v perl)" "$srv_perl"; else ln -s "$(command -v perl)" "$srv_perl"; fi
-{ printf '#!%s\n' "$srv_perl"; tail -n +2 "$REPO_DIR/scripts/testdata/fake-whisper-server"; } >"$srv_bin/whisper-server"
-chmod +x "$srv_bin/whisper-server"
+stand_in() { # stand_in <program name>
+  if [[ "$(uname -s)" == Linux ]]; then cp "$(command -v perl)" "$SANDBOX/perl/$1"; else ln -s "$(command -v perl)" "$SANDBOX/perl/$1"; fi
+  { printf '#!%s\n' "$SANDBOX/perl/$1"; tail -n +2 "$REPO_DIR/scripts/testdata/fake-whisper-server"; } >"$srv_bin/$1"
+  chmod +x "$srv_bin/$1"
+}
+free_port() { perl -MIO::Socket::INET -e 'print IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1", LocalPort => 0)->sockport'; }
+stand_in whisper-server
 : >"$SANDBOX/model-a.bin"
 : >"$SANDBOX/model-b.bin"
-srv_port="$(perl -MIO::Socket::INET -e 'print IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1", LocalPort => 0)->sockport')"
+# A stand-in that a failed case leaves behind exits by itself after a minute (each one is used for a few seconds).
+export FAKE_WHISPER_SECONDS=60
+srv_port="$(free_port)"
 srv_model="$SANDBOX/model-a.bin"
+srv_name=whisper-server # s1-server for the S1-mini cases at the end
 srv() { VTT_BIN_DIR="$srv_bin" VTT_WHISPER_MODEL="$srv_model" WHISPER_PORT="$srv_port" bash "$D" "$@"; }
-srv_pid() { cat "$STATE/whisper-server.pid" 2>/dev/null; }
-srv_logged() { grep -c "SERVER whisper-server $1" "$LOGS/dictate.log"; }
+srv_pid() { cat "$STATE/$srv_name.pid" 2>/dev/null; }
+srv_logged() { grep -c "SERVER $srv_name $1" "$LOGS/dictate.log"; }
 srv_health() { curl -s --max-time 2 "http://127.0.0.1:$srv_port/health"; }
+logged() { grep -c "$1" "$LOGS/dictate.log"; }
 # One line per start: exit code, whether the pid is a new one, and how many servers were started and replaced.
 srv_before() { pid_before="$(srv_pid)" starts="$(srv_logged START)" stops="$(srv_logged STOP)"; }
 srv_after() {
@@ -368,6 +384,35 @@ for _ in $(seq 1 50); do kill -0 "$(srv_pid)" 2>/dev/null || break; sleep 0.1; d
 srv_before
 srv whisper-server start
 check "server start: server gone" "$(srv_after) $(srv_health)" '0 new started=1 stopped=0 {"status":"ok"}'
+# The pid on record is alive but is another program's, while the port answers and the signature matches: no early
+# return. As before, a start is attempted (it can't take the port), and the answer on the port then counts.
+real="$(srv_pid)"
+sleep 30 &
+other=$!
+echo "$other" >"$STATE/whisper-server.pid"
+srv_before
+srv whisper-server start
+check "server start: the pid is another program's" "$(srv_after)" "0 new started=1 stopped=0"
+kill "$other" 2>/dev/null
+wait "$other" 2>/dev/null
+echo "$real" >"$STATE/whisper-server.pid"
+srv whisper-server stop
+# `transcribe` with no server running (the CLI's `file` command, or after an idle stop): it starts one, then posts.
+# whisper-cli is a stub with a text of its own, so a fallback would show.
+printf '#!/bin/sh\necho "from whisper-cli"\n' >"$srv_bin/whisper-cli"
+chmod +x "$srv_bin/whisper-cli"
+srv_before
+out="$(srv transcribe "$SANDBOX/server.wav")"
+check "transcribe: no server running, starts one" "$(srv_after) $out" "0 new started=1 stopped=0 Hello from the server."
+srv whisper-server stop
+# A post that is never answered: whisper-cli's text after one timeout. The server is not asked a second time.
+fallbacks="$(logged 'whisper-server failed, using whisper-cli')"
+srv_before
+out="$(FAKE_WHISPER_HANG=on FAKE_WHISPER_POSTS="$SANDBOX/server-posts" WHISPER_SERVER_TIMEOUT=2 srv transcribe "$SANDBOX/server.wav")"
+check "transcribe: post never answered, whisper-cli" "$(srv_after) $out" "0 new started=1 stopped=0 from whisper-cli"
+check "transcribe: post never answered, asked once" \
+  "posts=$(wc -l <"$SANDBOX/server-posts" | tr -d ' ') fallbacks=$(($(logged 'whisper-server failed, using whisper-cli') - fallbacks))" "posts=1 fallbacks=1"
+rm -f "$srv_bin/whisper-cli"
 srv whisper-server stop
 # Running but still loading (the first call started it and waits): a second call must wait too, not return because
 # the process is alive, and must not start another server.
@@ -385,7 +430,42 @@ code=$?
 wait "$second"
 check "server start: still loading, then ready" "$code $(cat "$SANDBOX/second-start") $(srv_after) $(srv_health)" '0 0 0 new started=1 stopped=0 {"status":"ok"}'
 srv whisper-server stop
+# Never ready: the start fails when SERVER_START_TIMEOUT is over (30 s; 2 here, and the limit counts whole seconds),
+# leaves the server loading and no lock behind.
+began=$SECONDS
+FAKE_WHISPER_GATE="$SANDBOX/never" SERVER_START_TIMEOUT=2 srv whisper-server start
+check "server start: not ready in time" \
+  "$? $(logged 'ERROR whisper-server did not become ready in 2 s') $(srv whisper-server status) lock=$([[ -d "$STATE/whisper-server.lock" ]] && echo left) $((SECONDS - began < 10))" "1 1 running lock= 1"
+srv whisper-server stop
+# The server exits while its start waits: that fails at once, not when the limit is over.
+FAKE_WHISPER_GATE="$SANDBOX/never" FAKE_WHISPER_SECONDS=2 srv whisper-server start
+check "server start: server exited while loading" \
+  "$? $(logged 'ERROR whisper-server exited') $(logged 'did not become ready') $(srv whisper-server status)" "1 1 1 stopped"
+srv whisper-server stop
 check "server stop" "$(srv whisper-server status) [$(srv_health)]" "stopped []"
+
+# S1-mini's server through the same early return: srv_start picks the port, the program and the model by the name.
+# The stand-in answers a cleanup with the JSON llama-server would send.
+stand_in llama-server
+s1_port="$(free_port)"
+s1() { VTT_BIN_DIR="$srv_bin" S1_MODEL="$SANDBOX/model-a.bin" S1_PORT="$s1_port" bash "$D" "$@"; }
+srv_name=s1-server
+srv_before
+FAKE_WHISPER_TEXT='{"choices":[{"message":{"content":"Please send the report by Friday."}}]}' s1 s1-server start
+check "s1 server start" "$(srv_after) $(s1 s1-server status)" "0 new started=1 stopped=0 running"
+mkdir "$STATE/s1-server.lock"
+perl -e 'utime 1, 1, $ARGV[0]' "$STATE/s1-server.used"
+srv_before
+s1 s1-server start
+check "s1 server start: already running" \
+  "$(srv_after) lock=$([[ -d "$STATE/s1-server.lock" ]] && echo kept) used=$(($(mtime "$STATE/s1-server.used") > 1))" "0 same started=0 stopped=0 lock=kept used=1"
+rmdir "$STATE/s1-server.lock"
+srv_before
+out="$(printf 'please send the report by friday' | VTT_CLEANUP=s1 VTT_RESULT_FILE="$rf" s1 refine)"
+check "s1 cleanup through the running server" "$(srv_after) $out [$(json engine "$rf")]" "0 same started=0 stopped=0 Please send the report by Friday. [s1]"
+s1 s1-server stop
+check "s1 server stop" "$(s1 s1-server status)" stopped
+srv_name=whisper-server
 
 # Log rotation at LOG_MAX_KB.
 head -c 1100000 /dev/zero | tr '\0' x >"$LOGS/dictate.log"
