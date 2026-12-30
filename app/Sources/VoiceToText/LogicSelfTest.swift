@@ -189,6 +189,31 @@ enum LogicSelfTest {
             && all.first?.entries.first?.raw == "delta" && found.count == 1 && found.first?.entries.first?.raw == "alpha beta"
             && HistoryPane.groups(of: memory.entries, matching: "slack").count == 1
             && HistoryPane.groups(of: memory.entries, matching: "zeta").isEmpty)
+
+        // The list is one flat run of items (a day's title, then its rows), so that it can build them row by row.
+        func shape(_ items: [HistoryPane.Item]) -> String {
+            items.map { item -> String in
+                switch item {
+                case let .day(_, first): return first ? "DAY" : "day"
+                case let .entry(_, first, last): return first && last ? "only" : first ? "first" : last ? "last" : "middle"
+                }
+            }.joined(separator: " ")
+        }
+        func rows(_ items: [HistoryPane.Item]) -> [String] {
+            items.compactMap { if case let .entry(entry, _, _) = $0 { return entry.raw } else { return nil } }
+        }
+        memory.add(entry("epsilon", nil))
+        let items = HistoryPane.items(of: HistoryPane.groups(of: memory.entries, matching: ""))
+        check("history: listed as a title and its rows per day, each row knowing its place in the card",
+              shape(items) == "DAY first middle last day only" && rows(items) == ["epsilon", "delta", "gamma", "alpha beta"]
+                && Set(items.map(\.id)).count == items.count, shape(items))
+        memory.remove(memory.entries[1].id)
+        let fewer = HistoryPane.items(of: HistoryPane.groups(of: memory.entries, matching: ""))
+        check("history: a removed row leaves the others their identity and moves the card's ends",
+              shape(fewer) == "DAY first last day only" && Set(fewer.map(\.id)).isSubset(of: Set(items.map(\.id))), shape(fewer))
+        check("history: a search lists only the days that match",
+              shape(HistoryPane.items(of: HistoryPane.groups(of: memory.entries, matching: "alpha"))) == "DAY only"
+                && HistoryPane.items(of: HistoryPane.groups(of: memory.entries, matching: "zeta")).isEmpty)
     }
 
     /// A mode's own style: saved to a file the script reads, and back to the built-in when emptied or unchanged.

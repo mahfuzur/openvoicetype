@@ -716,21 +716,13 @@ struct HistoryPane: View {
                     if groups.isEmpty {
                         Text("No dictation contains \u{201C}\(search)\u{201D}.").foregroundColor(.secondary)
                             .frame(maxWidth: .infinity).padding(.vertical, 20)
-                    }
-                    ForEach(groups, id: \.day) { group in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(Self.title(of: group.day))
-                                .font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
-                                .padding(.leading, 4)
-                                .accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 0) {
-                                ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, entry in
-                                    if index > 0 { Divider().padding(.leading, 86) }
-                                    HistoryRow(entry: entry) { history.remove(entry.id) }
-                                }
+                    } else {
+                        // Lazy by row, not by day: a kept history can hold 1,000 dictations, and one day can hold
+                        // hundreds. Only the rows near the visible part exist as views.
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Self.items(of: groups)) { item in
+                                HistoryItemView(item: item) { history.remove($0) }
                             }
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
-                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.08)))
                         }
                     }
                 }
@@ -785,13 +777,88 @@ struct HistoryPane: View {
         return groups
     }
 
-    private static func title(of day: Date) -> String {
+    /// One line of the list: a day's title, or a dictation with its place in that day's card.
+    enum Item: Identifiable {
+        /// `first`: the list starts with it, so it needs no space above.
+        case day(Date, first: Bool)
+        /// `first` and `last` in its day: where the card's rounded ends are drawn.
+        case entry(DictationHistory.Entry, first: Bool, last: Bool)
+
+        enum ID: Hashable {
+            case day(Date)
+            case entry(UUID)
+        }
+
+        var id: ID {
+            switch self {
+            case let .day(day, _): .day(day)
+            case let .entry(entry, _, _): .entry(entry.id)
+            }
+        }
+    }
+
+    /// The groups as one flat list, a title and then its dictations, so that the list can build each row only when
+    /// it scrolls into view. (With a view per day, one busy day was still built in full.)
+    static func items(of groups: [(day: Date, entries: [DictationHistory.Entry])]) -> [Item] {
+        var items: [Item] = []
+        items.reserveCapacity(groups.reduce(groups.count) { $0 + $1.entries.count })
+        for group in groups {
+            items.append(.day(group.day, first: items.isEmpty))
+            for (index, entry) in group.entries.enumerated() {
+                items.append(.entry(entry, first: index == 0, last: index == group.entries.count - 1))
+            }
+        }
+        return items
+    }
+
+    static func title(of day: Date) -> String {
         let calendar = Calendar.current
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInYesterday(day) { return "Yesterday" }
         let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: Date())
         return day.formatted(sameYear ? .dateTime.weekday(.wide).day().month(.wide)
                              : .dateTime.weekday(.wide).day().month(.wide).year())
+    }
+}
+
+/// One item of the list: a day's title, or a dictation on its part of the day's card. The rows of a day are
+/// separate items of one lazy stack, so no view holds the whole card: each row draws its own piece of it.
+struct HistoryItemView: View {
+    let item: HistoryPane.Item
+    let remove: (UUID) -> Void
+
+    private static let cornerRadius: CGFloat = 12
+
+    var body: some View {
+        switch item {
+        case let .day(day, first):
+            Text(HistoryPane.title(of: day))
+                .font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, first ? 0 : 14)
+                .padding(.bottom, 6)
+        case let .entry(entry, first, last):
+            VStack(spacing: 0) {
+                if !first { Divider().padding(.leading, 86) }
+                HistoryRow(entry: entry) { remove(entry.id) }
+            }
+            .background(slice(RoundedRectangle(cornerRadius: Self.cornerRadius)
+                    .fill(Color(nsColor: .controlBackgroundColor)), first: first, last: last))
+            .overlay(slice(RoundedRectangle(cornerRadius: Self.cornerRadius)
+                    .strokeBorder(Color.primary.opacity(0.08)), first: first, last: last))
+        }
+    }
+
+    /// This row's part of the card. Where the card goes on above or below, its shape reaches past the row, far enough
+    /// that the rounded end and the edge fall outside, and is cut off at the row: joined rows look like one card,
+    /// with no line where they meet. It takes no clicks, since clipping a view doesn't stop it being hit outside.
+    private func slice<Piece: View>(_ card: Piece, first: Bool, last: Bool) -> some View {
+        card
+            .padding(.top, first ? 0 : -2 * Self.cornerRadius)
+            .padding(.bottom, last ? 0 : -2 * Self.cornerRadius)
+            .clipped()
+            .allowsHitTesting(false)
     }
 }
 
