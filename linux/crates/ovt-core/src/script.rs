@@ -1,6 +1,8 @@
 //! The contract with `scripts/dictate.sh`, the same as the macOS app's (follows `Dictation.swift` and its `ScriptRun`).
 //!
-//! - `transcribe <wav>` prints Whisper's text (empty: no speech). Watchdog 120 s.
+//! - `transcribe <wav>` prints Whisper's text (empty: no speech). Watchdog 120 s. It is the one command that does no
+//!   log maintenance (rotation, removing dictated-text lines, 0600): run a key-press command before it, as the Mac
+//!   app does (`whisper-server start` or `refine`).
 //! - `refine` is launched when recording starts (it starts Claude, then waits); the transcript arrives on stdin when
 //!   recording stops, and empty stdin ends it without work. Exit 0 = cleaned (or cleanup skipped), 3 = Whisper's text
 //!   (cleanup failed), 4 = S1-mini replaced the online engine, 5 = the meaning guard used Whisper's text. Details in the
