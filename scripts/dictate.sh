@@ -201,6 +201,10 @@ RESULT_FILE="${VTT_RESULT_FILE:-}"
 # dictated text lines ("  raw:" / "  cleaned:") that an earlier version or an earlier LOG_TEXT=on wrote.
 # The app starts several commands at once (whisper-server start and refine): one does the work, under a lock, and none
 # of them can fail because of it.
+# Every command runs it except `transcribe` (see main): the app runs that one while the user waits for the text, and
+# its key-press commands did this work when recording started (`whisper-server start` or `transcribe-stream`, and
+# `refine` or `command`).
+# A `transcribe` run on its own leaves the rotation, the text removal and the 0600 to the next command.
 log_maintain() {
   local file size lock="$STATE_DIR/log-maintain.lock"
   # A lock left by a killed run is stale after a minute.
@@ -1862,7 +1866,9 @@ selftest() {
 main() {
   local cmd="${1:-toggle}"
   load_dictionary
-  log_maintain
+  # Not for `transcribe`: it is on the wait between key release and paste, and the key-press commands did it when
+  # recording started (see log_maintain).
+  [[ "$cmd" == transcribe ]] || log_maintain
   case "$cmd" in
     toggle) if is_recording; then stop_and_process; else start_recording; fi ;;
     start) start_recording ;;

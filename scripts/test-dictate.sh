@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests dictate.sh's app contract on macOS and Linux without a microphone, Whisper or a Claude login: `refine` with
 # cleanup off, the pre-started and one-shot Claude calls (scripts/testdata/fake-claude), a usage limit, offline, the
-# online check, an unknown command, Apple's on-device engines (scripts/testdata/fake-ovt-apple), the server pid check and log rotation. Runs in a temporary HOME, so your logs and settings are untouched.
+# online check, an unknown command, Apple's on-device engines (scripts/testdata/fake-ovt-apple), the server pid check, and the log's text removal, mode and rotation. Runs in a temporary HOME, so your logs and settings are untouched.
 #
 #   scripts/test-dictate.sh        (CI runs it on both platforms)
 set -uo pipefail
@@ -290,6 +290,35 @@ srv_running whisper-server && r=yes || r=no
 check "server pid check: binary replaced" "$r" yes
 kill "$server" "$other" 2>/dev/null
 wait 2>/dev/null
+
+# Log maintenance: `transcribe` leaves it to the command before it and the one after (the app runs both around it), so
+# old text lines and a wrong mode survive it, and the next command removes the text and sets 0600 again.
+text_lines() { grep -cE '^[0-9-]+ [0-9:]+   (raw|cleaned|instruction): ' "$LOGS/dictate.log"; }
+seed_log() {
+  {
+    echo '2000-01-01 00:00:00 TRANSCRIBE audio=2.00s whisper=100ms'
+    echo '2000-01-01 00:00:00   raw:     stand-in dictated text'
+    echo '2000-01-01 00:00:00   cleaned: Stand-in dictated text.'
+    echo '2000-01-01 00:00:00   instruction: stand-in instruction'
+  } >"$LOGS/dictate.log"
+  chmod 644 "$LOGS/dictate.log"
+}
+seed_log
+out="$(bash "$D" transcribe "$SANDBOX/no-recording.wav")"
+check "transcribe: no log maintenance" "$? [$out] $(text_lines) $(mode "$LOGS/dictate.log")" "0 [] 3 644"
+printf 'x' | VTT_REFINE=off bash "$D" refine >/dev/null
+check "next command removes logged text" "$(text_lines) $(grep -c ' TRANSCRIBE audio=2.00s ' "$LOGS/dictate.log")" "0 1"
+check "next command sets the log to 0600" "$(mode "$LOGS/dictate.log")" 600
+# The app's other key-press commands do it too. With cleanup off or in raw mode no `refine` runs, so the speech
+# command is the only one; Command Mode runs `command`. Each gets nothing to do here (no server, no audio, no words).
+maintains_log() { # maintains_log <command...>
+  seed_log
+  bash "$D" "$@" </dev/null >/dev/null 2>&1
+  check "log maintenance in $*" "$(text_lines) $(mode "$LOGS/dictate.log")" "0 600"
+}
+maintains_log whisper-server status
+maintains_log transcribe-stream
+maintains_log command
 
 # Log rotation at LOG_MAX_KB.
 head -c 1100000 /dev/zero | tr '\0' x >"$LOGS/dictate.log"

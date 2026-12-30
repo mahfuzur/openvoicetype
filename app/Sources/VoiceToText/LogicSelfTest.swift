@@ -105,7 +105,23 @@ enum LogicSelfTest {
         smartTextChecks { name, passed, detail in check(name, passed, detail) }
         modeStyleChecks { name, passed, detail in check(name, passed, detail) }
         historyChecks(target: target) { name, passed, detail in check(name, passed, detail) }
+        appLogChecks { name, passed, detail in check(name, passed, detail) }
         return lines
+    }
+
+    /// The app's log lines, in a temporary folder (never the real log): a new file is 0600, and a line is added to
+    /// what is there without changing the file's mode.
+    private static func appLogChecks(_ report: (String, Bool, String) -> Void) {
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") { report(name, passed, detail) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("applog-selftest-\(UUID().uuidString)")
+        let file = root.appendingPathComponent("logs/dictate.log")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mode = { (try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int }
+        AppLog.append("first line\n", to: file)
+        check("app log: a new file only you can read", mode() == 0o600, "mode=\(String(mode() ?? 0, radix: 8))")
+        AppLog.append("second line\n", to: file)
+        check("app log: a line is added to the file", (try? String(contentsOf: file, encoding: .utf8)) == "first line\nsecond line\n"
+            && mode() == 0o600, "mode=\(String(mode() ?? 0, radix: 8))")
     }
 
     /// A licence service that answers from a script, so the state machine is checked without a network.
