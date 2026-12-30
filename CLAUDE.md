@@ -550,6 +550,11 @@ The menu-bar app (`app/Sources/VoiceToText/`) records in-process and runs `dicta
   `--overlay-snapshots` includes `7-menubar-icons.png`.
 - `Overlay.swift`: a floating, click-through, non-activating `NSPanel` hosting a SwiftUI pill. It shows a live waveform and timer,
   then Transcribing, then Polishing, then Pasted, No speech, or an error with a shake.
+  **Gotcha:** SwiftUI keeps animating a panel that is ordered out (a few percent of a core for the pulsing dot and the
+  timer). So a hidden pill holds the still `.idle` phase: it's the default, and `hide()` sets it once the fade-out has
+  finished (behind its `alphaValue == 0` check, so a pill shown again mid-fade keeps its phase). Don't set it when
+  `isEnabled` turns false: the microphone test does that while its result is still on screen. To and from `.idle` the
+  phase changes without animation (`setPhase`), so the pill fades in at its size. `overlayChecks` in `LogicSelfTest.swift`.
 - `OverlaySnapshots.swift`: `VoiceToText --overlay-snapshots <dir>` renders every overlay state to PNGs.
   `--overlay-demo` animates the live panel through all states. Use these to check UI changes without a mic.
   `open -n app/build/VoiceToText.app --args --recorder-selftest <report.txt> [--pin-default]` records 2 s and writes

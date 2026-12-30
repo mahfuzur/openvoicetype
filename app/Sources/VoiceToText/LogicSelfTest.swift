@@ -103,6 +103,7 @@ enum LogicSelfTest {
         snippetChecks { name, passed, detail in check(name, passed, detail) }
         screenContextChecks { name, passed, detail in check(name, passed, detail) }
         smartTextChecks { name, passed, detail in check(name, passed, detail) }
+        overlayChecks { name, passed, detail in check(name, passed, detail) }
         modeStyleChecks { name, passed, detail in check(name, passed, detail) }
         historyChecks(target: target) { name, passed, detail in check(name, passed, detail) }
         return lines
@@ -250,6 +251,28 @@ enum LogicSelfTest {
         check("send it: not inside a sentence", SendIt.strip("I'll have Bob send it.") == nil
             && SendIt.strip("See you at 5, send it") == nil && SendIt.strip("Send it now.") == nil
             && SendIt.strip("Please resend it.") == nil && SendIt.strip("See you at 5.") == nil)
+    }
+
+    /// The overlay while it's hidden: the still `.idle` phase. SwiftUI keeps animating a panel nobody sees, so any other
+    /// phase left there costs CPU all day. Nothing here is put on the screen.
+    private static func overlayChecks(_ report: (String, Bool, String) -> Void) {
+        let overlay = OverlayController()
+        report("overlay: idle until it is shown", OverlayModel().phase == .idle && overlay.model.phase == .idle,
+               "\(overlay.model.phase)")
+        // "Show the overlay while recording" switched off: a dictation never changes the phase.
+        overlay.isEnabled = false
+        overlay.showRecording()
+        overlay.show(.transcribing)
+        overlay.finish(.success("Pasted"), after: 0)
+        report("overlay: idle while it is switched off", overlay.model.phase == .idle, "\(overlay.model.phase)")
+        // Faded out: idle again, whatever it showed. The phase is set directly, because `show` would draw the pill.
+        overlay.model.phase = .recording
+        overlay.hide()
+        let deadline = Date().addingTimeInterval(3)
+        while overlay.model.phase != .idle, Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        report("overlay: idle once it has faded out", overlay.model.phase == .idle, "\(overlay.model.phase)")
     }
 
     /// On-screen context: what is cut from around the cursor, which apps are never read, and what the script is given.
