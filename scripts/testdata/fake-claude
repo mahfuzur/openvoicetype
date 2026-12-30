@@ -20,6 +20,8 @@ fi
 if [[ "$args" == *--help* ]]; then echo "--safe-mode --disable-slash-commands"; exit 0; fi
 if [[ "$args" == *"/nonexistent/vtt-probe"* ]]; then echo "Error: file not found"; exit 1; fi
 if [[ "$args" == "auth status --json" ]]; then echo '{"loggedIn": true}'; exit 0; fi
+# FAKE_CLAUDE_ADVISOR=<file>: whether each call for an answer was started with the advisor tool switched off.
+[[ -z "${FAKE_CLAUDE_ADVISOR:-}" ]] || echo "${CLAUDE_CODE_DISABLE_ADVISOR_TOOL:-unset}" >>"$FAKE_CLAUDE_ADVISOR"
 if [[ "${FAKE_MODE:-}" == limit ]]; then
   # Like the real CLI, a pre-started one answers once it has its message.
   [[ "$args" == *"--input-format stream-json"* ]] && IFS= read -r _

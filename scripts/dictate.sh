@@ -666,13 +666,15 @@ claude_options() {
 
 # Sets CLAUDE_CMD: the claude CLI in print mode with our environment. It drops ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN
 # (an exported key would switch the user to API billing) unless CLAUDE_USE_API_KEY=on, turns off extended thinking,
+# keeps Claude Code's advisor tool out (a user's `advisorModel` setting adds it even with --tools "" and --safe-mode:
+# 1,600 more input tokens, and the model then thinks before a plain rewrite; measured 2026-12-30),
 # retries once at most (a failure falls back to S1-mini quickly), and skips auto-updates and claude.ai connectors.
 claude_command() {
   local option
   CLAUDE_CMD=(env)
   [[ "$CLAUDE_USE_API_KEY" == on ]] || CLAUDE_CMD+=(-u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN)
   CLAUDE_CMD+=(MAX_THINKING_TOKENS="$CLAUDE_THINKING_TOKENS" CLAUDE_CODE_MAX_RETRIES=1 CLAUDE_CODE_STARTUP_FAILURE_RESULTS=1
-    DISABLE_AUTOUPDATER=1 ENABLE_CLAUDEAI_MCP_SERVERS=false
+    DISABLE_AUTOUPDATER=1 ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
     "$CLAUDE_BIN" -p --model "$CLAUDE_MODEL" --tools "" --strict-mcp-config --no-session-persistence)
   while IFS= read -r option; do
     case "$option" in --safe-mode | --disable-slash-commands) CLAUDE_CMD+=("$option") ;; esac
