@@ -5,6 +5,8 @@ import SwiftUI
 
 final class OverlayModel: ObservableObject {
     enum Phase: Equatable {
+        /// Nothing to show: the panel is ordered out. Every other phase is on screen.
+        case idle
         case connecting(String)
         case micTest(String)
         case recording
@@ -18,7 +20,9 @@ final class OverlayModel: ObservableObject {
 
     static let barCount = 18
 
-    @Published var phase: Phase = .recording
+    /// `.idle` whenever the panel is hidden. SwiftUI keeps a hidden panel's animations running: when this started as
+    /// `.recording`, the dot pulsed and the timer ticked from launch, for a few percent of a core.
+    @Published var phase: Phase = .idle
     @Published var levels: [CGFloat] = Array(repeating: 0, count: barCount)
     @Published var recordingStartedAt = Date()
     @Published var shakes: CGFloat = 0
@@ -84,7 +88,7 @@ final class OverlayController {
     func show(_ phase: OverlayModel.Phase) {
         guard isEnabled else { return }
         hideWork?.cancel()
-        model.phase = phase
+        setPhase(phase)
         guard !panel.isVisible || panel.alphaValue < 1 else { return }
         place()
         if !panel.isVisible { panel.alphaValue = 0 }
@@ -113,7 +117,19 @@ final class OverlayController {
         }, completionHandler: { [weak self] in
             guard let self, self.panel.alphaValue == 0 else { return }
             self.panel.orderOut(nil)
+            // Only here, behind the guard: a pill shown again during the fade keeps its phase. And not when
+            // `isEnabled` is set to false: the microphone test does that while its result is still on screen.
+            self.setPhase(.idle)
         })
+    }
+
+    /// To and from `.idle` the panel is hidden, and the pill changes at once: it fades in at its full size, and
+    /// doesn't spring open from the empty one. Between phases on screen it morphs (the view's spring).
+    private func setPhase(_ phase: OverlayModel.Phase) {
+        guard phase == .idle || model.phase == .idle else { return model.phase = phase }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { model.phase = phase }
     }
 
     func push(level: Float) {
@@ -159,6 +175,8 @@ struct OverlayView: View {
 
     @ViewBuilder private var content: some View {
         switch model.phase {
+        case .idle:
+            EmptyView() // nothing that animates
         case .connecting(let device):
             ProcessingBars(color: Color(red: 0.35, green: 0.65, blue: 1.0))
             ShimmerText(text: "Connecting to \(device)")
