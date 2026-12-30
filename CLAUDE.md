@@ -453,6 +453,9 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   current and longest streak, and a calendar from `UsageStats.weeks(_:)` (a column per week, as many as fit, up to 53).
   One hue in four steps by the share of the busiest day shown (`ActivityCard.level`), on the card's opaque background.
 - **History** (`HistoryPane`, `HistoryRow`): grouped by day (`HistoryPane.groups`), with search, copy and remove.
+  - The list is one `LazyVStack` of flat items (`HistoryPane.items`: a day's title, then its rows), and
+    `HistoryItemView` draws each row's own slice of the day's card. Don't put a stack per day back: one busy day is
+    then built in full, and 1,000 rows took 2.8 s and 720 MB to open (now 75 ms, 92 MB).
   - `HistoryRetention` (`AppSettings.historyRetention`): `session` is the default and writes nothing: the last 10, in
     memory. `day`, `week`, `month` and `forever` also write `history.json` in the app's data folder (0600 from its
     first byte, replaced with `rename`), limited by age and to the newest 1,000 (`diskLimit`).
