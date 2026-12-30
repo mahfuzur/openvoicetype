@@ -87,6 +87,12 @@ download from us.
 - `dictate.sh`: `SPEECH_ENGINE=apple`, `CLEANUP=apple`, `FALLBACK_ENGINE`, `transcribe-stream`, `apple status|speech-install`.
   `evals/run.py --cleanup apple` and `--e2e --engine apple`.
 
+**Less waiting, and less work in the background.**
+
+- A long dictionary no longer slows every dictation. The script read it with one subprocess per line, each time it
+  started (three times per dictation). With 200 lines that was about 0.34 s of the wait after you stop speaking, and
+  about 0.08 s with 50.
+
 ## 0.5.0 (2026-09-25)
 
 **Command Mode: edit text by voice.** Select text, press **⌃⌥⇧Space**, and say how to change it.
