@@ -1,8 +1,9 @@
 // Draws the app icon and the DMG window background (original artwork, no SF Symbols: their license excludes app icons).
 // From the repository root (the `swift` script runner can't link AppKit with Command Line Tools, so compile it):
 //   swiftc -o /tmp/make-artwork scripts/make-artwork.swift && /tmp/make-artwork
-// Writes app/Resources/AppIcon.icns, app/Resources/dmg-background.tiff (1x + 2x) and docs/images/app-icon.png (the logo
-// for the README). Commit the results. The design is described in docs/ARTWORK.md.
+// Writes app/Resources/AppIcon.icns, app/Resources/dmg-background.tiff (1x + 2x), docs/images/app-icon.png (512 px: the
+// README, the picture on the artwork page and link previews) and docs/images/app-icon-216.png (the website's favicon and
+// logos). Commit the results. The design is described in docs/ARTWORK.md.
 import AppKit
 
 let repo = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -104,6 +105,10 @@ for points in [16, 32, 128, 256, 512] {
 try png(width: 1024, height: 1024, scale: 1) { ctx, s in drawIcon(ctx, s) }.write(to: work.appendingPathComponent("icon-1024.png"))
 try png(width: 1024, height: 1024, scale: 0.5) { ctx, s in drawIcon(ctx, s) }
     .write(to: repo.appendingPathComponent("docs/images/app-icon.png"))
+// Every page of the website loads its favicon and logos (24 to 72 pt) before anything else: 216 px is what the largest
+// of them needs on a 3x screen (a phone), at about a fifth of the 512 px file.
+try png(width: 1024, height: 1024, scale: 216.0 / 1024) { ctx, s in drawIcon(ctx, s) }
+    .write(to: repo.appendingPathComponent("docs/images/app-icon-216.png"))
 
 // MARK: - DMG background (660 × 400 pt window: the app on the left, Applications on the right, chevrons between)
 
@@ -153,4 +158,4 @@ try run("/usr/bin/iconutil", ["-c", "icns", iconset.path, "-o", resources.append
 // One TIFF with both resolutions: Finder picks the sharp one on Retina screens.
 try run("/usr/bin/tiffutil", ["-cathidpicheck", background1x.path, background2x.path,
                               "-out", resources.appendingPathComponent("dmg-background.tiff").path])
-print("Wrote app/Resources/AppIcon.icns, app/Resources/dmg-background.tiff and docs/images/app-icon.png (previews in \(work.path))")
+print("Wrote app/Resources/AppIcon.icns, app/Resources/dmg-background.tiff, docs/images/app-icon.png and app-icon-216.png (previews in \(work.path))")

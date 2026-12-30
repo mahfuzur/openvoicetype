@@ -497,14 +497,17 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   layout from `scripts/dmg-settings.py` (dmgbuild; the app is named "OpenVoiceType.app" in the DMG). A pushed `v*` tag runs
   it in `.github/workflows/release.yml` and publishes a GitHub Release.
 - Artwork (see docs/ARTWORK.md): `swiftc -o /tmp/make-artwork scripts/make-artwork.swift && /tmp/make-artwork` writes
-  `app/Resources/AppIcon.icns`, `app/Resources/dmg-background.tiff` and `docs/images/app-icon.png`. Never use SF Symbols in
+  `app/Resources/AppIcon.icns`, `app/Resources/dmg-background.tiff`, `docs/images/app-icon.png` (512 px: the README, the
+  picture on the artwork page and `og:image`) and `docs/images/app-icon-216.png` (the website's favicon and logos, loaded by
+  every page; 216 px is the 72 px closing logo on a 3x screen). Never use SF Symbols in
   the app icon (license); the menu-bar icon stays still and monochrome, with a red dot only while working.
 - `VoiceToText --settings-snapshots <dir>`: renders every Settings pane and the setup window to PNGs.
   `--settings-window-test` opens the real window on General, prints its size and quits.
 - `./scripts/preview-site.sh [--serve]`: the website (https://openvoicetype.mahfuzur.com/, GitHub Pages from
   `master` `/docs` with the custom domain in `docs/CNAME`, GitHub's built-in Jekyll). Builds `docs/` with the `github-pages` gem (installed into
   `app/build/site/vendor`) and runs `scripts/check-site.mjs`: links, images and `#anchors` resolve, links to GitHub point at
-  real files, nothing loads from another host. The Markdown files are the pages (layout from `_config.yml` defaults, no
+  real files, nothing loads from another host, and the favicon and any picture drawn at 96 px or less is a file of at most
+  50,000 bytes. The Markdown files are the pages (layout from `_config.yml` defaults, no
   front matter); `plans/` and `research/` aren't published. `assets/site.js` resolves each relative link against the page's source file
   (`data-source`, e.g. `docs/GUIDE.md` + `../README.md` = `README.md`); one that leaves `docs/` or points at a `.md` opens on
   GitHub. Don't resolve against the URL: at the domain root (`baseurl: ""`, the CNAME) `..` can't leave the site. Only whitelisted GitHub Pages plugins work. The site loads nothing
