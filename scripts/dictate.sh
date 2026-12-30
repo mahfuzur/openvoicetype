@@ -1451,17 +1451,21 @@ transcribe_apple() {
 
 # Cleans up one transcript with Apple's language model: the same system prompt as Claude, and apple_message. On failure the reason goes to ENGINE_ERR_FILE: config (Apple Intelligence off,
 # not eligible, still downloading), limit (rate limited), timeout or error (a refusal, the context size, anything else).
+# It doesn't ask for the status first: `cleanup` makes the same check before anything else and answers
+# `unavailable <reason>`, and asking twice made every dictation wait (30 ms, or 120 ms once the cached status was old).
 refine_apple() {
   local raw="$1" bin prompt_file err out status=0 reason
-  if ! bin="$(apple_helper)" || ! apple_available llm; then
+  if ! bin="$(apple_helper)"; then
     engine_error config "Apple Intelligence unavailable"
     return 1
   fi
   prompt_file="$(mktemp "$STATE_DIR/system.XXXXXX")"
   err="$(mktemp "$STATE_DIR/apple-error.XXXXXX")"
   system_prompt >"$prompt_file"
-  out="$(cd /tmp && apple_message "$raw" | perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' "$APPLE_TIMEOUT" \
-    "$bin" cleanup --instructions-file "$prompt_file" 2>"$err")" || status=$?
+  # 2>/dev/null: an unavailable helper answers without reading the message, and that failed write isn't worth a line.
+  out="$(cd /tmp && apple_message "$raw" 2>/dev/null |
+    perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' "$APPLE_TIMEOUT" \
+      "$bin" cleanup --instructions-file "$prompt_file" 2>"$err")" || status=$?
   rm -f "$prompt_file"
   reason="$(head -n 1 "$err")"
   cat "$err" >>"$ERR_FILE"
@@ -1471,7 +1475,16 @@ refine_apple() {
     case "$reason" in
       unavailable*) engine_error config "${reason#unavailable }" ;;
       rate-limited*) engine_error limit ;;
-      *) engine_error error "${reason:-exit $status}" ;;
+      *)
+        # A helper that never ran says none of its own words: the loader aborted it (macOS before 26; exit 134), or
+        # perl couldn't start it. Its status then reports nothing available, which is "config" as it was with the
+        # check first. A working helper that crashed is still an error.
+        if { ((status >= 126)) || [[ "$reason" == "exec failed"* ]]; } && ! apple_available llm; then
+          engine_error config "Apple Intelligence unavailable"
+        else
+          engine_error error "${reason:-exit $status}"
+        fi
+        ;;
     esac
     return 1
   fi
