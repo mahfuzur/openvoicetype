@@ -3,6 +3,11 @@
 # --help, the --system-prompt-file probe and `auth status` like the real one, and FAKE_MODE=limit plays a usage limit.
 # A Command Mode message (no <transcript>) gets the original text and the instruction back, in capitals:
 # "ORIGINAL [INSTRUCTION]".
+# FAKE_STREAM=<scenario> makes the pre-started (stream-json) process play one of the streams that end the script's
+# wait for it (claude_send; the scenarios are listed below, where they are played). Where the real CLI would have
+# nothing more to say, the stand-in answers two seconds later or hangs, so a wait that didn't stop when it should shows
+# as another text, another error or a longer run. FAKE_DELAY: the seconds before the scenario's event (0.2). The
+# one-shot call then answers "ONESHOT <TEXT>", which shows that the script made a second call.
 # shellcheck disable=SC2016 # the perl programs are meant to stay unexpanded
 answer='sub answer { my $m = shift;
   return uc $1 if $m =~ /<transcript>\n(.*)\n<\/transcript>/s;
@@ -27,9 +32,50 @@ if [[ "${FAKE_MODE:-}" == limit ]]; then
   echo '{"type":"result","is_error":true,"result":"Usage limit reached"}'; exit 1
 fi
 if [[ "$args" == *"--input-format stream-json"* ]]; then
+  # FAKE_CLAUDE_PID=<file>: the pre-started process's pid, for tests that none is left running.
+  [[ -z "${FAKE_CLAUDE_PID:-}" ]] || echo $$ >"$FAKE_CLAUDE_PID"
   IFS= read -r line
   dump "$line"
   text="$(printf '%s' "$line" | perl -MJSON::PP -ne "$answer"' print answer(decode_json($_)->{message}{content})')"
+  if [[ -n "${FAKE_STREAM:-}" ]]; then
+    # exec: the script ends its Claude by pid, so the process that hangs has to be this one.
+    exec perl -MJSON::PP -MTime::HiRes=sleep -e '
+      my ($scenario, $text, $delay) = @ARGV;
+      $| = 1;
+      my $quoted = JSON::PP->new->allow_nonref->encode($text);
+      my $init = qq({"type":"system","subtype":"init"}\n);
+      my $assistant = qq({"type":"assistant","message":{"content":[{"type":"text","text":$quoted}]}}\n);
+      my $result = qq({"type":"result","result":$quoted}\n);
+      sub hang { sleep 60; exit 0 }
+      sub answer_later { sleep 2; print $assistant, $result; exit 0 }  # too late for a wait that ended when it should
+      hang() if $scenario eq "silent";                                 # no event at all
+      if ($scenario eq "dies") { sleep $delay; exit 1 }                # gone without a word
+      print $init;
+      sleep $delay;
+      if ($scenario eq "slow") { print $assistant, $result; exit 0 }   # a normal answer, after a while
+      exit 1 if $scenario eq "dies-after-init";
+      hang() if $scenario eq "init-only";
+      if ($scenario eq "split-line") {                                 # the result line arrives in two writes
+        print substr($result, 0, 12);
+        sleep $delay;
+        print substr($result, 12);
+        exit 0;
+      }
+      if ($scenario eq "lingers") { print $result; hang() }            # the result, but the process stays
+      if ($scenario eq "assistant-only") { print $assistant; hang() }  # the answer, and never a result
+      if ($scenario eq "error-result") { print qq({"type":"result","is_error":true,"result":"API Error: 500"}\n); exit 1 }
+      if ($scenario eq "non-json") { print "Warning: something new\n"; answer_later() }
+      if ($scenario eq "blank-line") { print "\n"; answer_later() }
+      if ($scenario eq "rejected") {                                   # a usage limit with no result after it
+        print qq({"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1790000000}}\n);
+        answer_later();
+      }
+      if ($scenario =~ /^retry-(\w+)$/) {                              # an api_retry with that error
+        print qq({"type":"system","subtype":"api_retry","error":"$1"}\n);
+        answer_later();
+      }
+      die "fake-claude: unknown FAKE_STREAM scenario: $scenario\n";' "$FAKE_STREAM" "$text" "${FAKE_DELAY:-0.2}"
+  fi
   echo '{"type":"system","subtype":"init"}'
   perl -MJSON::PP -e 'print encode_json({type=>"result", result=>$ARGV[0]}), "\n"' "$text"
   exit 0
@@ -37,4 +83,5 @@ fi
 input="$(cat)"
 dump "$input"
 text="$(printf '%s' "$input" | perl -0777 -ne "$answer"' print answer($_)')"
+[[ -z "${FAKE_STREAM:-}" ]] || text="ONESHOT $text"
 perl -MJSON::PP -e 'print encode_json({type=>"result", result=>$ARGV[0]}), "\n"' "$text"

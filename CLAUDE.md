@@ -146,7 +146,9 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
 - `claude_send()` doesn't just wait for the timeout. A non-JSON line or a process that died without output returns 2, and
   `refine()` retries with the one-shot call (a Claude Code update changed the stream). No event within 5 s, or an error
   `result`, returns 1, and cleanup falls back to S1-mini or raw text. An `assistant` answer with no `result` within 1.5 s is
-  used as-is. Deadlines use `now_ms`, not loop counts (each check costs about 30 ms). Test with a fake `CLAUDE_BIN`.
+  used as-is. One perl process does the whole wait (it reads the output every 20 ms and goes by the clock): the bash loop
+  it replaced started 80 processes while an answer took 1.5 s. Its cases are the `wait:` ones in `test-dictate.sh`
+  (`FAKE_STREAM` in `fake-claude`).
 - `srv_running()` also checks the pid's command name (`llama-server` / `whisper-server`), so a stale pid file can never
   make `stop` kill an unrelated process that reused the pid.
 - `srv_start` returns early, before the lock, when all three hold: `srv_running`, the `<name>.signature` file equals

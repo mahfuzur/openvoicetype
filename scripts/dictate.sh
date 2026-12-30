@@ -836,28 +836,36 @@ claude_prestart() {
 # so refine() uses a one-shot call. A normal answer comes in about 1 s: `system init` about 0.1 s after the message,
 # then `assistant`, then `result`. A rejected usage limit or a sign-in error ends the wait at once.
 claude_send() {
-  local raw="$1" out="$PRESTART_DIR/out" sent now answer_at=0 timed_out="" status=0
+  local raw="$1" out="$PRESTART_DIR/out" timed_out="" status=0
   trap '' PIPE # if claude died, the write fails instead of killing the script
   VTT_USER_MESSAGE="$(user_message "$raw")" perl -MJSON::PP -e '
     my $message = $ENV{VTT_USER_MESSAGE}; utf8::decode($message);
     print JSON::PP->new->utf8->encode({type => "user", message => {role => "user", content => $message}}), "\n";' >&3 ||
     return 2
-  # Wait for the result (checks every 50 ms, by the clock) up to CLAUDE_TIMEOUT. Stop early when waiting can't help.
-  sent="$(now_ms)"
-  while :; do
-    grep -q '"type":"result"' "$out" 2>/dev/null && break
-    kill -0 "$PRESTART_PID" 2>/dev/null || break
-    grep -qv '^{' "$out" 2>/dev/null && break                    # a line that isn't JSON: the format changed
-    grep -q '"status":"rejected"' "$out" 2>/dev/null && break     # usage limit reached
-    grep -Eq '"error":"(rate_limit|billing_error|authentication_failed|oauth_org_not_allowed|account_on_hold)"' \
-      <<<"$(grep '"api_retry"' "$out" 2>/dev/null)" && break
-    now="$(now_ms)"
-    ((now - sent >= CLAUDE_TIMEOUT * 1000)) && { timed_out=1; break; }
-    ((now - sent >= 5000)) && [[ ! -s "$out" ]] && { timed_out=1; break; } # no event at all after 5 s: stuck
-    if ((answer_at == 0)) && grep -q '"type":"assistant"' "$out" 2>/dev/null; then answer_at="$now"; fi
-    ((answer_at > 0 && now - answer_at >= 1500)) && break         # an answer but no result after 1.5 s: use the answer
-    sleep 0.05
-  done
+  # Wait for the result up to CLAUDE_TIMEOUT, and stop early when waiting can't help. One process does the whole wait:
+  # it reads the output every 20 ms and goes by the clock. It prints "timeout" when it gave up. (A bash loop with a
+  # grep per condition and a perl for the clock started 80 processes while an answer took 1.5 s.)
+  timed_out="$(perl -MTime::HiRes=time,sleep -e '
+    my ($out, $pid, $timeout) = @ARGV;
+    my ($sent, $answer_at) = (time, 0);
+    while (1) {
+      my $text = "";
+      if (open my $file, "<", $out) { local $/; $text = <$file> // ""; close $file }
+      last if $text =~ /"type":"result"/;
+      last unless kill 0, $pid;
+      my @lines = split /\n/, $text, -1;
+      pop @lines if @lines && $lines[-1] eq "";    # what follows the last newline, unless a line has begun there
+      last if grep { !/^\{/ } @lines;                 # a line that is not JSON: the format changed
+      last if $text =~ /"status":"rejected"/;         # usage limit reached
+      last if grep { /"api_retry"/ &&
+        /"error":"(?:rate_limit|billing_error|authentication_failed|oauth_org_not_allowed|account_on_hold)"/ } @lines;
+      my $now = time;
+      if ($now - $sent >= $timeout) { print "timeout"; last }
+      if ($now - $sent >= 5 && !length $text) { print "timeout"; last } # no event at all after 5 s: stuck
+      $answer_at ||= $now if $text =~ /"type":"assistant"/;
+      last if $answer_at && $now - $answer_at >= 1.5; # an answer but no result after 1.5 s: use the answer
+      sleep 0.02;
+    }' "$out" "$PRESTART_PID" "$CLAUDE_TIMEOUT")" || true
   if [[ ! -s "$out" ]]; then
     kill -0 "$PRESTART_PID" 2>/dev/null && { engine_error timeout; return 1; } # stuck
     return 2                                                                  # died without a word
