@@ -91,6 +91,68 @@ check "result file: error" "$(json error "$rf")" limit
 resets="$(json resets "$rf")"
 check "reset time formatted" "$([[ "$resets" =~ ^[A-Z][a-z]{2}\ [0-9]{1,2},\ [0-9]{1,2}:[0-9]{2}\ [AP]M$ ]] && echo ok || echo "$resets")" ok
 
+# Waiting for the pre-started Claude (claude_send), and every way the wait ends. FAKE_STREAM plays one stream per case.
+# Where the wait has to end at once, the stand-in would answer two seconds later, so a wait that went on shows as
+# Claude's text; where only the time tells, the run is timed. A second, one-shot call answers "ONESHOT ...". The runs
+# go side by side (the slowest takes five seconds); none may leave its Claude running.
+ms() { perl -MTime::HiRes=time -e 'printf "%d", time * 1000'; }
+pids="$SANDBOX/claude-pids"
+mkdir -p "$pids"
+stream() { # stream <scenario> [VAR=value...]: one `refine` in the background
+  local scenario="$1" result="$STATE/result-stream-$1.json" start out rc
+  shift
+  (
+    start="$(ms)"
+    out="$(printf 'please send the report by friday' | env CLAUDE_TIMEOUT=15 FAKE_STREAM="$scenario" \
+      FAKE_CLAUDE_PID="$pids/$scenario" VTT_S1_FALLBACK=off VTT_RESULT_FILE="$result" "$@" bash "$D" refine)"
+    rc=$?
+    printf '%s\n' "$(($(ms) - start))" "$rc $out [$(json error "$result")]" >"$SANDBOX/stream-$scenario.txt"
+  ) &
+}
+# streamed <name> <scenario> <exit, text and [error] wanted> [<at least ms> <under ms>]
+streamed() {
+  local took got
+  { IFS= read -r took && IFS= read -r got; } <"$SANDBOX/stream-$2.txt" || got="no result"
+  if [[ -n "${4:-}" ]]; then
+    if ((took >= $4 && took < $5)); then got+=" in time"; else got+=" in $took ms"; fi
+    check "$1" "$got" "$3 in time"
+  else
+    check "$1" "$got" "$3"
+  fi
+}
+fatal_limit="rate_limit billing_error"
+fatal_auth="authentication_failed oauth_org_not_allowed account_on_hold"
+for scenario in slow split-line lingers retry-overloaded_error retry-credits_required dies non-json dies-after-init \
+  blank-line error-result rejected assistant-only silent; do
+  stream "$scenario"
+done
+for error in $fatal_limit $fatal_auth; do stream "retry-$error"; done
+stream init-only CLAUDE_TIMEOUT=2
+wait
+cleaned="0 PLEASE SEND THE REPORT BY FRIDAY []" again="0 ONESHOT PLEASE SEND THE REPORT BY FRIDAY []"
+kept="3 please send the report by friday"
+streamed "wait: an answer that takes a while" slow "$cleaned"
+streamed "wait: a line that arrives in two writes" split-line "$cleaned"
+streamed "wait: the result ends it, though the process stays" lingers "$cleaned" 0 8000
+streamed "wait: a retry that isn't fatal is waited out" retry-overloaded_error "$cleaned"
+# claude_parse counts credits_required as a limit when nothing follows; the wait doesn't end on it.
+streamed "wait: credits_required is waited out too" retry-credits_required "$cleaned"
+streamed "wait: Claude died without a word, one-shot call" dies "$again"
+streamed "wait: a line that isn't JSON, one-shot call" non-json "$again"
+streamed "wait: Claude died after starting" dies-after-init "$kept [error]"
+streamed "wait: a blank line ends it" blank-line "$kept [error]"
+streamed "wait: an error result" error-result "$kept [error]"
+streamed "wait: a rejected limit ends it" rejected "$kept [limit]"
+for error in $fatal_limit; do streamed "wait: retry with $error ends it" "retry-$error" "$kept [limit]"; done
+# `auth` while `claude auth status` says signed in (the stand-in does) is reported as auth-mismatch.
+for error in $fatal_auth; do streamed "wait: retry with $error ends it" "retry-$error" "$kept [auth-mismatch]"; done
+streamed "wait: an answer with no result is used after 1.5 s" assistant-only "$cleaned" 1500 8000
+streamed "wait: no event at all ends it after 5 s" silent "$kept [timeout]" 5000 12000
+streamed "wait: the timeout" init-only "$kept [timeout]" 2000 8000
+left=0
+for file in "$pids"/*; do kill -0 "$(cat "$file")" 2>/dev/null && left=$((left + 1)); done
+check "wait: no Claude left running" "$left" 0
+
 # Command Mode: the text comes from VTT_COMMAND_FILE and the instruction from stdin (the stand-in answers
 # "ORIGINAL [INSTRUCTION]" in capitals); a limit leaves nothing to paste (exit 3).
 cf="$STATE/command-test.json"
@@ -100,6 +162,11 @@ check "command" "$? $out" "0 HELLO WORLD [MAKE IT LOUDER]"
 check "command: result engine" "$(json engine "$rf")" claude
 out="$(printf 'make it louder' | FAKE_MODE=limit VTT_COMMAND_FILE="$cf" VTT_RESULT_FILE="$rf" bash "$D" command)"
 check "command at the limit" "$? [$out] $(json error "$rf")" "3 [] limit"
+# Its own, longer timeout (COMMAND_TIMEOUT) is the one the wait uses.
+start="$(ms)"
+out="$(printf 'make it louder' | FAKE_STREAM=init-only COMMAND_TIMEOUT=1 CLAUDE_TIMEOUT=30 VTT_COMMAND_FILE="$cf" \
+  VTT_RESULT_FILE="$rf" bash "$D" command)"
+check "command: its timeout" "$? [$out] $(json error "$rf") $((($(ms) - start) < 8000 ? 1 : 0))" "3 [] timeout 1"
 
 # Snippets: a dictation that is a trigger becomes the saved text with no model; inside a sentence the model is told to
 # keep the trigger (<keep>), and the text goes in afterwards, untouched by the cleanup.
