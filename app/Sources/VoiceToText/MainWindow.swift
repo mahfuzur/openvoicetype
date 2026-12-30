@@ -126,7 +126,7 @@ struct MainView: View {
                 case .modes: EmbeddedPane(section: .modes) { ModesPane() }
                 case .general: EmbeddedPane(section: .general) { GeneralPane(actions: actions) }
                 case .speech: EmbeddedPane(section: .speech) { SpeechPane() }
-                case .cleanup: EmbeddedPane(section: .cleanup) { CleanupPane(actions: actions) }
+                case .cleanup: EmbeddedPane(section: .cleanup) { CleanupPane(actions: actions, license: license) }
                 case .about: EmbeddedPane(section: .about) { AboutPane(actions: actions) }
                 case .license: LicensePane(license: license)
                 }
@@ -247,7 +247,7 @@ struct SidebarLicenseCard: View {
                         .tint(Brand.blue)
                     Text("Buy once to keep Pro").font(.caption).foregroundColor(.secondary)
                 case .free:
-                    Text("Unlock Claude cleanup and Command Mode").font(.caption).foregroundColor(.secondary)
+                    Text("Unlock Claude cleanup, Command Mode and on-screen context").font(.caption).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 default:
                     EmptyView()
@@ -922,12 +922,15 @@ struct LicensePane: View {
     private static let proFeatures: [(String, String)] = [
         ("sparkles", "Cleanup by Claude, through your own Claude Code, or by any OpenAI-compatible API"),
         ("text.cursor", "Command Mode: select text and say how to change it"),
+        ("rectangle.and.text.magnifyingglass", "On-screen context: names spelled the way they're written in the window"),
         ("arrow.down.circle", "Every update, for as long as the app exists"),
     ]
     private static let freeFeatures = [
         "Dictation into any app, transcribed on this Mac",
         "Cleanup on this Mac (S1-mini or Apple Intelligence)",
-        "Dictionary, modes, history and the swap key",
+        "The dictionary and snippets",
+        "Modes, and your own style for each",
+        "History and the swap key",
     ]
 
     var body: some View {
@@ -958,7 +961,8 @@ struct LicensePane: View {
                                             .background(RoundedRectangle(cornerRadius: 8).fill(Brand.buttonGradient))
                                     }
                                     .buttonStyle(.plain)
-                                    Text("One payment. No subscription, no account.").font(.caption).foregroundColor(.secondary)
+                                    Text(Self.terms).font(.caption).foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
@@ -1013,6 +1017,13 @@ struct LicensePane: View {
         }
     }
 
+    /// The small print next to the buy button.
+    private static var terms: String {
+        var text: String = "One payment for \(LicenseConfig.macs) Macs. No subscription, no account."
+        text += " Refund within \(LicenseConfig.refundDays) days if it isn't for you."
+        return text
+    }
+
     private var isLicensed: Bool {
         if case .licensed = license.state { return true }
         return license.state == .earlyAdopter
@@ -1023,8 +1034,9 @@ struct LicensePane: View {
         case .community: "Everything is unlocked in this build."
         case .earlyAdopter: "You were here before there was a Pro: everything stays unlocked for you. Thank you."
         case .trial(let days):
-            "You're trying everything for \(LicenseConfig.trialDays) days. \(days == 1 ? "This is the last day" : "\(days) days are left")."
-        case .free: "The trial is over. Dictation still works; Claude cleanup and Command Mode need Pro."
+            "You're trying everything for \(LicenseConfig.trialDays) days, no card needed. "
+                + (days == 1 ? "This is the last day." : "\(days) days are left.")
+        case .free: "The trial is over. Dictation still works; Claude cleanup, Command Mode and on-screen context need Pro."
         case .licensed: "Pro is active on this Mac. Thank you for paying for the work."
         }
     }

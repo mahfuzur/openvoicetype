@@ -6,30 +6,41 @@ and sold), with two differences: nothing is ever added to the user's text, and d
 
 **Status legend:** ☐ to do · ◐ in progress · ☑ done
 
-**Status: ◐ the app side is built (2026-12-22), on the branch `paid-release`.** The store, the Apple Developer account, the
-price and the website are the maintainer's to set up and decide ([§6](#6-launch-checklist)). Until `OVT_POLAR_ORG` is
-set at build time, every build is a community build and behaves as before, plus the new main window.
+**Status: ◐ the decisions are settled and the app side is built (2026-12-22), on the branch `paid-release`.** The
+Polar account, the Apple Developer account and the website are the maintainer's to set up ([§6](#6-launch-checklist)).
+Until `OVT_POLAR_ORG`, `OVT_STORE_URL` and `OVT_EARLY_CUTOFF` are set at build time, every build is a community build
+and behaves as before.
 
 ## 1. Decisions
 
-Recommendations, marked ☐ until the maintainer confirms them. Each is one constant or one build variable to change.
+Settled by the maintainer on 2026-12-22 (☑). Each is one constant or one build variable.
 
-| # | Question | Recommendation | Where it's set |
+| # | Question | Decision | Where it's set |
 |---|---|---|---|
-| ☐ D1 | What is sold | **The ready-made app.** Source stays MIT; a build from source has everything unlocked and no licence code path runs. Buying pays for the work and gets the signed, notarized, updated app | `LicenseConfig.bundled` (nil without the build variables) |
-| ☐ D2 | What Pro unlocks after the trial | **Cleanup by Claude or an API, and Command Mode.** Free forever: dictation, on-device cleanup (S1-mini, Apple Intelligence), dictionary, modes, history, swap, the stats | `ProFeature` in `Licensing.swift` |
-| ☐ D3 | Trial | **14 days, everything unlocked, no card, no account, nothing sent anywhere** | `LicenseConfig.trialDays` |
-| ☐ D4 | When the trial ends | The Pro features lock; cleanup moves to this Mac. The main window says so **once**. No nag text in dictations (VoiceInk prepends one), no blocked dictation | `announceTrialEnd`, `effectiveCleanupEngine` |
-| ☐ D5 | Price | **$29 once, 3 Macs**, every update included. A launch price of $19 for the first weeks is an option | Polar product + `OVT_PRICE` |
-| ☐ D6 | Payment and licence keys | **Polar** (merchant of record: it handles VAT and sales tax, issues keys with a device limit, and its licence endpoints need no token) | `OVT_POLAR_ORG`, `OVT_STORE_URL`, `OVT_PORTAL_URL` |
-| ☐ D7 | People who already use it | **They keep everything, for good** ("early supporter"): an install that existed before the first store build is never asked for a licence. About 9 DMG downloads so far, so it costs nothing and nobody loses a feature they had | `existingInstall` in `LicenseManager.shared` |
-| ☐ D8 | Apple Developer Program ($99 a year) | **Needed before selling.** Reverses roadmap decision 3. A paid app can't ask buyers to go through Open Anyway | `release.sh` already notarizes when the credentials exist |
-| ☐ D9 | Refunds | 14 days, no questions (what VoiceInk, Superwhisper and Spokenly offer). A refunded key stops working at the next weekly check | Polar settings; `revalidateIfDue` |
+| ☑ D1 | What is sold | **The ready-made app.** Source stays MIT; a build from source has everything unlocked and no licence code path runs. Buying pays for the work and gets the signed, notarized, updated app | `LicenseConfig.bundled` (nil without the build variables) |
+| ☑ D2 | What Pro unlocks after the trial | **Cleanup by Claude or an API, Command Mode, and on-screen context.** Free forever: dictation, on-device cleanup (S1-mini, Apple Intelligence), the dictionary, **snippets**, modes and **your own mode styles**, history, swap, the stats | `ProFeature` in `Licensing.swift` |
+| ☑ D3 | Trial | **14 days, everything unlocked, no card, no account, nothing sent anywhere** | `LicenseConfig.trialDays` |
+| ☑ D4 | When the trial ends | The Pro features lock; cleanup moves to this Mac. The main window says so **once**. No nag text in dictations (VoiceInk prepends one), no blocked dictation | `announceTrialEnd`, `effectiveCleanupEngine` |
+| ☑ D5 | Price | **$29.99 once, for 3 Macs**, every update included. **No launch discount.** (Settled as $29; the maintainer set $29.99 on the Polar product, 2026-12-22) | The Polar product; `OVT_PRICE` (default `$29.99`), `LicenseConfig.macs` |
+| ☑ D6 | Payment and licence keys | **Polar**, on its **Starter plan** with an **individual account** (merchant of record: it handles VAT and sales tax, issues keys with a device limit, and its licence endpoints need no token) | `OVT_POLAR_ORG`, `OVT_STORE_URL`, `OVT_PORTAL_URL` |
+| ☑ D7 | People who already use it | **They keep everything, for good** ("early supporter"), **up to a fixed cut-off date**: an install first set up before that day is never asked for a licence. An old free version installed after it gets the trial like anyone else. The day itself is chosen at release (L6) | `OVT_EARLY_CUTOFF`; `LicenseManager.isEarly`, `InstallEvidence` |
+| ☑ D8 | Apple Developer Program ($99 a year) | **Needed before selling.** Reverses roadmap decision 3. A paid app can't ask buyers to go through Open Anyway. The maintainer enrols | `release.sh` already notarizes when the credentials exist |
+| ☑ D9 | Refunds | **14 days**, no questions (what VoiceInk, Superwhisper and Spokenly offer). A refunded key stops working at the next weekly check | Polar settings; `LicenseConfig.refundDays` (the Pro pane's wording), `revalidateIfDue` |
 
 **Why these Pro features.** The Claude cleanup is the measured difference (17/17 formatting cases against 8/17 on-device,
-[README](../../README.md#how-well-it-works)) and Command Mode is the feature people ask competitors for. Both cost nothing to
-run, so a one-time price is honest: there is no server bill to pass on. The free tier is still a complete offline dictation
-app, which is what Superwhisper's free tier is.
+[README](../../README.md#how-well-it-works)) and Command Mode is the feature people ask competitors for. On-screen context
+only ever works with Claude or the API, so it belongs with them. All three cost nothing to run, so a one-time price is
+honest: there is no server bill to pass on. The free tier is still a complete offline dictation app, which is what
+Superwhisper's free tier is.
+
+**How "before the cut-off" is told (D7).** At the first launch of a store build, and only then:
+- saved settings (`setupCompleted`) mean the app ran on this Mac before;
+- the earliest creation date of `~/Library/Application Support/OpenVoiceType`, `~/Library/Logs/voice-to-text` and
+  `~/.config/voice-to-text` says since when. Before `OVT_EARLY_CUTOFF` (00:00 UTC that day): early supporter.
+- With settings but no folder left, the install gets the benefit of the doubt.
+
+The answer is kept in the Keychain and not looked at again. A folder's date can be faked, as the check itself can be
+removed from MIT source ([§7](#7-risks)); the date is there so that the old free DMGs don't stay a way to get Pro.
 
 ## 2. What the research found
 
@@ -53,7 +64,7 @@ Sources: [wisprflow.ai/pricing](https://wisprflow.ai/pricing), [superwhisper.com
 [spokenly.app/pricing](https://spokenly.app/pricing), [macwhisper.com](https://www.macwhisper.com),
 [sindresorhus.com/aiko](https://sindresorhus.com/aiko).
 
-- One-time prices for a local-first Mac dictation app cluster at **$24–$49**. $29 for 3 Macs is under VoiceInk's $49 for the
+- One-time prices for a local-first Mac dictation app cluster at **$24–$49**. $29.99 for 3 Macs is under VoiceInk's $49 for the
   same three, and simpler than its four tiers.
 - The subscription apps charge $144 a year because they pay for servers. OpenVoiceType has none: say that, without
   claiming anything about Claude's limits ([TERMS.md](../TERMS.md): "works with your own Claude Code").
@@ -83,7 +94,9 @@ Sources: [wisprflow.ai/pricing](https://wisprflow.ai/pricing), [superwhisper.com
   build a claim on it.
 
 **Selling outside the App Store**
-- ✅ **Polar:** 5% + 50¢ (plus 1.5% on non-US cards), payouts through Stripe Connect to a local bank account in local
+- ✅ **Polar:** its free Starter plan has no monthly fee and takes 5% + 50¢ a sale (plus 1.5% on non-US cards), counted
+  on the total including tax ([fees](https://polar.sh/docs/merchant-of-record/fees), read 2026-12-22). A refund doesn't
+  return those fees, and a dispute costs $15. Payouts go through Stripe Connect to a local bank account in local
   currency; India, Pakistan, Sri Lanka and Bangladesh are on its list ([supported countries](https://polar.sh/docs/merchant-of-record/supported-countries)).
   **Check your own country and bank there before anything else.** New transactions are held 7 days.
 - ✅ **Lemon Squeezy is closing** (no sign-ups since 2026-11-16, processing ends 2027-03-31). Its successor, Stripe Managed
@@ -93,7 +106,7 @@ Sources: [wisprflow.ai/pricing](https://wisprflow.ai/pricing), [superwhisper.com
 - ✅ **Notarization:** since macOS 15 an un-notarized app can't be opened with Control-click; the user must go to System
   Settings. 🟡 On macOS 26 a quarantined ad-hoc-signed app is offered the Trash.
 
-## 3. What makes it worth $29
+## 3. What makes it worth $29.99
 
 The list a buyer sees, in this order (it's the Pro pane's and the website's copy):
 
@@ -101,7 +114,8 @@ The list a buyer sees, in this order (it's the Pro pane's and the website's copy
    every number and "not". Measured, with the cases published.
 2. **Edit by voice.** Select text, say how to change it.
 3. **No subscription and no account.** One payment; the AI runs on the Claude plan you already have.
-4. **Private by construction.** Audio never leaves the Mac; history is in memory only; the stats are numbers only.
+4. **Private by construction.** Audio never leaves the Mac; history is in memory only unless you choose to keep it on
+   the Mac; the stats are numbers only.
 5. **Open source.** You can read every line, and build it yourself.
 
 Not promised: unlimited use of Claude, speed on other Macs, or languages other than English (Whisper's model here is
@@ -112,16 +126,17 @@ English-only for now: say so on the buy page).
 | | Part | Where |
 |---|---|---|
 | ☑ | **Licence states:** community build, early supporter, trial with days left, free, licensed | `Licensing.swift` (`LicenseManager`, `LicenseState`) |
+| ☑ | **Early supporters by a cut-off date** (D7): decided once from the install's oldest folder date | `LicenseManager.isEarly`, `InstallEvidence`, `LicenseConfig.earlyCutoff` |
 | ☑ | **Polar client:** activate, validate, deactivate; no token; 15 s timeout | `PolarAPI` |
 | ☑ | **Storage** in the login Keychain (key, activation, first launch): survives a deleted preferences file | `KeychainLicenseStore` |
 | ☑ | **Weekly check** of a licence. Only a clear "not found" removes it; offline or a server error never does | `revalidateIfDue` |
-| ☑ | **Gates:** Command Mode refuses with a message; Claude/API cleanup falls to Apple Intelligence, else S1-mini, else none. The chosen engine is kept, so a licence brings it back | `AppSettings.effectiveCleanupEngine`, `startCommand` |
-| ☑ | **Main window:** Home (words, time saved, dictations, streak, 14-day chart, setup, last dictation), History, Dictionary, Modes, Pro | `MainWindow.swift` |
+| ☑ | **Gates:** Command Mode refuses with a message; Claude/API cleanup falls to Apple Intelligence, else S1-mini, else none; on-screen context reads nothing. The chosen engine and the switch are kept, so a licence brings them back | `AppSettings.effectiveCleanupEngine`, `usesScreenContext`, `startCommand` |
+| ☑ | **Main window:** Home (the counts and an activity calendar), History, Dictionary, Modes, the settings, Pro. The Pro pane says: $29.99 once for 3 Macs, no subscription or account, refund within 14 days | `MainWindow.swift` |
 | ☑ | **Usage counts:** per-day numbers only, in `stats.json` (0600) | `UsageStats.swift` |
 | ☑ | **Menu:** Open OpenVoiceType (⌘O), and the trial's days with Get Pro… | `AppDelegate.menuNeedsUpdate` |
 | ☑ | **⌘V, ⌘C, ⌘A, ⌘Z and ⌘W in the app's windows** (an accessory app has no Edit menu, so a key couldn't be pasted) | `AppDelegate.editMenu` |
-| ☑ | **Build variables** written into Info.plist | `build-app.sh` |
-| ☑ | **Tests:** 18 licence and stats checks in `--logic-selftest`; the HTTP client against a local fake of Polar's API (13 checks; the fake refuses a token or an unexpected field); snapshots of every pane and licence state, light and dark. CI runs the first two | `LogicSelfTest.swift`, `scripts/test-license.sh`, `scripts/testdata/fake-polar`, `--settings-snapshots` |
+| ☑ | **Build variables** written into Info.plist. A store build needs `OVT_POLAR_ORG`, `OVT_STORE_URL` and `OVT_EARLY_CUTOFF` together, or the build stops; `release.yml` takes them from repository variables | `build-app.sh`, `release.yml` |
+| ☑ | **Tests:** the licence and stats checks in `--logic-selftest` (the cut-off, the folder dates, all three Pro features locking); the HTTP client against a local fake of Polar's API (13 checks; the fake refuses a token or an unexpected field); snapshots of every pane and licence state, light and dark. CI runs the first two | `LogicSelfTest.swift`, `scripts/test-license.sh`, `scripts/testdata/fake-polar`, `--settings-snapshots` |
 
 **What is sent, and when.** Nothing in a community build, during the trial, or in the free tier. Entering a key sends the
 key, the organization ID and this Mac's name to Polar; a licensed copy sends the key and activation ID once a week. Never
@@ -131,7 +146,7 @@ anything about dictations. The Pro pane says so next to the key field.
 
 ## 5. Not in this milestone
 
-- A persistent, searchable history (the README promises "in memory only"; it would be opt-in and its own decision).
+- (Built since: a history you can choose to keep and search, free. See CLAUDE.md, "One window".)
 - A `openvoicetype://license/<key>` link from the receipt email, a Homebrew cask.
 - **Updates inside the app.** Today the app checks GitHub once a day and opens the release page; a buyer will expect it
   to update itself. Looked at on 2026-12-22 and left for after L5, because both ways depend on it:
@@ -152,15 +167,15 @@ In order. Each of these is yours to do or decide: accounts, money and public cla
 
 | | Step | Notes |
 |---|---|---|
-| ☐ L1 | Confirm the decisions in §1 | D2, D5 and D7 are the ones that are hard to change after launch |
-| ☐ L2 | Polar: create the organization, finish payout onboarding with a local bank account | Do this first: it decides whether Polar works for you at all. Fallback: Gumroad |
-| ☐ L3 | Polar: one product, "OpenVoiceType Pro", one-time, with a **licence key benefit**: activations on, limit 3, customer can deactivate | Without activations enabled, `activate` answers 403 |
+| ☑ L1 | Confirm the decisions in §1 | Done 2026-12-22. D2, D5 and D7 are the ones that are hard to change after launch |
+| ☑ L2 | Polar: create the organization, finish payout onboarding with a local bank account | Done 2026-12-22: the organization `openvoicetype` is approved, identity verified, payout account connected |
+| ☑ L3 | Polar: one product (named "OpenVoiceType"), one-time, **$29.99**, with a **licence key benefit**: activations on, **limit 3**, customer can deactivate | Without activations enabled, `activate` answers 403. The app says "3 Macs" (`LicenseConfig.macs`): keep the two the same |
 | ☐ L4 | Try a purchase in Polar's sandbox | `OVT_LICENSE_API=https://sandbox-api.polar.sh` with the sandbox organization: activate, relaunch, remove, refund |
 | ☐ L5 | Apple Developer Program; Developer ID certificate; notarization credentials in CI | Then `release.sh` signs and notarizes |
-| ☐ L6 | Add `OVT_POLAR_ORG`, `OVT_STORE_URL`, `OVT_PORTAL_URL`, `OVT_PRICE` to the release workflow | Not secrets; repository variables are enough |
+| ☐ L6 | Set the repository variables `OVT_POLAR_ORG`, `OVT_STORE_URL`, `OVT_EARLY_CUTOFF` (and `OVT_PORTAL_URL`; `OVT_PRICE` only if it isn't $29.99) | Not secrets. `release.yml` already passes them on; the next tag after they're set is the first store build. **`OVT_EARLY_CUTOFF` is the day D7's "before" ends** (`YYYY-MM-DD`, 00:00 UTC): the release day is the natural choice, and it must not change afterwards |
 | ☐ L7 | Website: a Pricing section and a Buy button; Download starts the trial | Change the README with it (they repeat each other) |
 | ☐ L8 | Privacy text: "No servers of ours" stays true; add what activation sends | README, `docs/index.html`, GUIDE |
-| ☐ L9 | Terms and refund policy pages; a support email | Polar requires both |
+| ☐ L9 | Terms and refund policy pages (14 days, no questions); a support email | Polar requires both. The Pro pane already says "Refund within 14 days" |
 | ☐ L10 | README: remove "Early software… isn't notarized"; say what's free and what's Pro; change the repo description ("Free, open-source…") | |
 | ☐ L11 | Check S1-mini's licence for use in a paid app | Apache 2.0 plus a naming clause; the app downloads the model, it doesn't bundle it. Read the clause again before launch |
 | ☐ L12 | The demo GIF (open item 3) and three screenshots of the main window | A paid page needs to show the product |
@@ -179,6 +194,7 @@ In order. Each of these is yours to do or decide: accounts, money and public cla
 
 ## 8. Numbers to aim for
 
-Not a forecast: VoiceInk claims 200k+ downloads, and OpenVoiceType's latest release has 9. At $29, Polar keeps up to
-about $2.40 a sale (before payout fees), so 100 sales is about $2,660. The first goal is **10 paying strangers**: it proves the page, the
+Not a forecast: VoiceInk claims 200k+ downloads, and OpenVoiceType's latest release has 9. At $29.99 on the Starter plan,
+Polar keeps $2.00 a sale on a US card and about $2.45 on any other (more where tax is added to the total, and before
+payout fees), so 100 sales is about $2,750 to $2,800. A refund costs that fee. The first goal is **10 paying strangers**: it proves the page, the
 trial and the activation all work. What moves that number is the demo and where it's posted, not the licence code.

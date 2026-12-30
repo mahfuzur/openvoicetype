@@ -7,9 +7,11 @@ import SwiftUI
 // setup window and the snapshots use them too.
 
 extension View {
-    /// A section footer's text, left-aligned on every line: a wide grouped form right-aligns a footer that wraps.
+    /// A section footer's text, left-aligned on every line and never cut short: a wide grouped form right-aligns a
+    /// footer that wraps, and can truncate a long one.
     func leadingFooter() -> some View {
-        multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -227,7 +229,7 @@ struct CleanupPane: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var models = ModelManager.shared
     @ObservedObject private var apple = AppleEngines.shared
-    @ObservedObject private var license = LicenseManager.shared
+    @ObservedObject var license = LicenseManager.shared
     @StoredState private var testResult: (text: String, engine: String, seconds: Double)?
     @StoredState private var testing = false
     private static let sample = "um so i think we should uh move the team meeting to thursday at 3 pm "
@@ -350,21 +352,29 @@ struct CleanupPane: View {
 extension CleanupPane {
     /// The engine on-screen context would go to, or nil with an on-device engine (which never gets it).
     private var screenContextEngine: String? {
+        guard !onlineEngineLocked else { return nil }
         switch settings.effectiveCleanupEngine {
-        case "claude": "Claude"
-        case "openai": "your API endpoint"
-        default: nil
+        case "claude": return "Claude"
+        case "openai": return "your API endpoint"
+        default: return nil
         }
+    }
+
+    /// Claude or the API is chosen, but without Pro cleanup runs on this Mac: the Pro row says why, not the footer.
+    /// Asks the pane's own `license` (the snapshots pass one in), not `AppSettings`, which asks the shared one.
+    private var onlineEngineLocked: Bool {
+        ["claude", "openai"].contains(settings.cleanupEngine) && !license.isUnlocked(.aiCleanup)
     }
 
     /// Built in steps with the type spelled out: as one long expression the newer Swift compiler gave up on it.
     private var screenContextFooter: String {
-        let engine: String = screenContextEngine ?? "Claude or your API endpoint"
+        let chosen: String = settings.cleanupEngine == "openai" ? "your API endpoint" : "Claude"
+        let engine: String = screenContextEngine ?? (onlineEngineLocked ? chosen : "Claude or your API endpoint")
         var text: String = "Off unless you turn it on. When on, each dictation also sends the window's title and the text "
         text += "around the cursor (up to 1,500 characters before it and 500 after) to \(engine), so a name is spelled the "
         text += "way it's written on screen. It's read through Accessibility: no screenshots, nothing from the clipboard. "
         text += "Password fields, password managers and terminals are never read"
-        if screenContextEngine == nil {
+        if screenContextEngine == nil && !onlineEngineLocked {
             text += ", and S1-mini and Apple Intelligence never get it: choose Claude or the API to use it."
         } else {
             text += ". Command Mode doesn't use it."
@@ -376,6 +386,13 @@ extension CleanupPane {
         Section {
             Toggle("Use what's on screen as a spelling hint", isOn: $settings.screenContext)
                 .disabled(!settings.refine || screenContextEngine == nil)
+            if !license.isUnlocked(.screenContext) {
+                HStack(alignment: .firstTextBaseline) {
+                    ProBadge()
+                    Text("On-screen context is part of OpenVoiceType Pro. Until then nothing on screen is read.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if settings.screenContext {
                 ForEach(settings.screenContextExcluded.sorted { $0.value.lowercased() < $1.value.lowercased() }, id: \.key) { app in
                     HStack {

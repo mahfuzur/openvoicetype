@@ -20,11 +20,13 @@ window to look around in, and the settings are in it too. There is no separate S
 **Groundwork for a paid release** ([plan](docs/plans/M8-paid-release.md)). Nothing changes in a build from source or in
 today's downloads: this only switches on in a build made with a store (`OVT_POLAR_ORG`, `OVT_STORE_URL`).
 
-- Such a build has a 14-day trial with everything, then Claude/API cleanup and Command Mode need a one-time licence.
-  Dictation, cleanup on this Mac, the dictionary, modes and history stay free, and nothing is added to dictated text.
+- Such a build has a 14-day trial with everything and no card, then Claude/API cleanup, Command Mode and on-screen
+  context need a one-time licence ($29.99 for 3 Macs, refund within 14 days). Dictation, cleanup on this Mac, the
+  dictionary, snippets, modes and your own styles for them, and history stay free, and nothing is added to dictated text.
 - A licence key is activated in the window's **Pro** pane and kept in the Keychain. Activating sends the key and the Mac's
   name to Polar; nothing about dictations is ever sent. Being offline never removes a licence.
-- An install from before the paid release keeps everything.
+- An install from before the paid release keeps everything, for good. "Before" ends on a fixed day set when the
+  first paid version is built (`OVT_EARLY_CUTOFF`): an old free version installed after it gets the trial.
 
 **On-screen context** (off unless you turn it on, in Settings → Cleanup). The cleanup can spell a name the way it's
 written on screen: "Siobhan", not "Shivon".
