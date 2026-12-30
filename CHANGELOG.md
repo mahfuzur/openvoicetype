@@ -92,6 +92,9 @@ download from us.
 - A long dictionary no longer slows every dictation. The script read it with one subprocess per line, each time it
   started (three times per dictation). With 200 lines that was about 0.34 s of the wait after you stop speaking, and
   about 0.08 s with 50.
+- The overlay no longer animates while it's hidden. From launch until the first dictation, or all day with the overlay
+  switched off, the unseen pill kept pulsing and counting, for a few percent of a core (up to about 11% measured). It
+  now uses under 0.1%. One visible change: a pill appears at its full size, where it sometimes grew while fading in.
 
 ## 0.5.0 (2026-09-25)
 
