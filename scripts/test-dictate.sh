@@ -209,14 +209,58 @@ check "offline" "$? $(json error "$rf")" "3 offline"
 if [[ "$(uname -s)" == Darwin ]]; then
   # The availability check is cached for a minute; each test fakes a different state.
   apple() { VTT_APPLE_HELPER="$FAKE_APPLE" VTT_RESULT_FILE="$rf" APPLE_STATUS_TTL=0 "$@"; }
-  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple bash "$D" refine)"
+  calls="$SANDBOX/apple-calls"
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_CALLS="$calls" \
+    bash "$D" refine)"
   check "apple cleanup" "$? $out" "0 please send the report by friday (apple)"
   check "apple cleanup: result engine" "$(json engine "$rf")" apple
   grep -q 'apple=[0-9]*ms refine=apple' "$LOGS/dictate.log" && r=yes || r=no
   check "apple cleanup: logged" "$r" yes
+  # Cleanup itself says when Apple Intelligence is unavailable, so the script doesn't ask for the status first.
+  check "apple cleanup: no status check first" "$(cat "$calls")" cleanup
+  rm -f "$calls"
   out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_LLM=appleIntelligenceNotEnabled \
-    bash "$D" refine)"
+    FAKE_APPLE_CALLS="$calls" bash "$D" refine)"
   check "apple cleanup unavailable" "$? $out $(json error "$rf")" "3 please send the report by friday config"
+  check "apple cleanup unavailable: cleanup's own answer" "$(cat "$calls")" cleanup
+  grep -q 'WARN apple failed: config: appleIntelligenceNotEnabled' "$LOGS/dictate.log" && r=yes || r=no
+  check "apple cleanup unavailable: the reason is logged" "$r" yes
+  # The helper answers without reading the message, so a long one (here: its vocabulary) can't be written: no complaint
+  # about that (the app ignores SIGPIPE, and then bash reports the failed write).
+  out="$(trap '' PIPE; printf 'please send the report by friday' | apple env VTT_CLEANUP=apple \
+    FAKE_APPLE_LLM=modelNotReady VTT_VOCAB="$(perl -e 'print "x" x 100000')" bash "$D" refine 2>&1 >/dev/null)"
+  check "apple cleanup unavailable: nothing on stderr" "$? $out" "3 "
+  # The helper's answer counts wherever it stands on stderr: a line printed before it doesn't make this a failed cleanup.
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_LLM=deviceNotEligible \
+    FAKE_APPLE_NOTICE='error: a notice that is not the answer' bash "$D" refine)"
+  rc=$?
+  grep -q 'WARN apple failed: config: deviceNotEligible' "$LOGS/dictate.log" && r=yes || r=no
+  check "apple cleanup unavailable: a line before the answer" "$rc $(json error "$rf") $r" "3 config yes"
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=refusal \
+    FAKE_APPLE_NOTICE='a notice that is not the answer' bash "$D" refine)"
+  rc=$?
+  grep -q 'WARN apple failed: error: refusal' "$LOGS/dictate.log" && r=yes || r=no
+  check "apple cleanup refused: a line before the answer" "$rc $(json error "$rf") $r" "3 error yes"
+  # A status kept from the last minute doesn't decide either. Here the fallback asked and was told "not ready" (so it
+  # had nothing to use), and by the next dictation the model is ready: cleanup answers for itself.
+  rm -f "$STATE/apple-status" "$calls"
+  printf 'please send the report by friday' | VTT_APPLE_HELPER="$FAKE_APPLE" VTT_RESULT_FILE="$rf" FAKE_MODE=limit \
+    CLAUDE_PRESTART=off FAKE_APPLE_LLM=modelNotReady FAKE_APPLE_CALLS="$calls" bash "$D" refine >/dev/null
+  check "apple status kept: the fallback asked" "$? $(cat "$calls")" "3 status"
+  out="$(printf 'please send the report by friday' | VTT_APPLE_HELPER="$FAKE_APPLE" VTT_RESULT_FILE="$rf" VTT_CLEANUP=apple \
+    FAKE_APPLE_CALLS="$calls" bash "$D" refine)"
+  check "apple cleanup: a kept \"unavailable\" status doesn't stop it" "$? $out / $(tr '\n' ' ' <"$calls")" \
+    "0 please send the report by friday (apple) / status cleanup "
+  rm -f "$STATE/apple-status" "$calls"
+  # A helper that can't run at all (macOS before 26: the loader aborts it) is "unavailable" too, not a failed cleanup.
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=load bash "$D" refine)"
+  check "apple cleanup: the helper can't load" "$? $(json error "$rf")" "3 config"
+  mkdir -p "$SANDBOX/no-helper" # a folder passes the script's -x test, and can't be started
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple VTT_APPLE_HELPER="$SANDBOX/no-helper" \
+    bash "$D" refine)"
+  check "apple cleanup: the helper can't start" "$? $(json error "$rf")" "3 config"
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=crash bash "$D" refine)"
+  check "apple cleanup: a working helper crashed" "$? $(json error "$rf")" "3 error"
   out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=refusal bash "$D" refine)"
   check "apple cleanup refused" "$? $(json error "$rf")" "3 error"
   out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple VTT_MODE=code bash "$D" refine)"
