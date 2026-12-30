@@ -1452,9 +1452,9 @@ transcribe_apple() {
 # Cleans up one transcript with Apple's language model: the same system prompt as Claude, and apple_message. On failure the reason goes to ENGINE_ERR_FILE: config (Apple Intelligence off,
 # not eligible, still downloading), limit (rate limited), timeout or error (a refusal, the context size, anything else).
 # It doesn't ask for the status first: `cleanup` makes the same check before anything else and answers
-# `unavailable <reason>`, and asking twice made every dictation wait (30 ms, or 120 ms once the cached status was old).
+# `unavailable <reason>`, and asking twice made every dictation wait (35 ms, or 140 ms once the cached status was old).
 refine_apple() {
-  local raw="$1" bin prompt_file err out status=0 reason
+  local raw="$1" bin prompt_file err out status=0 reason line other=""
   if ! bin="$(apple_helper)"; then
     engine_error config "Apple Intelligence unavailable"
     return 1
@@ -1462,12 +1462,24 @@ refine_apple() {
   prompt_file="$(mktemp "$STATE_DIR/system.XXXXXX")"
   err="$(mktemp "$STATE_DIR/apple-error.XXXXXX")"
   system_prompt >"$prompt_file"
-  # 2>/dev/null: an unavailable helper answers without reading the message, and that failed write isn't worth a line.
+  # 2>/dev/null, always: nothing in apple_message reports there, and an unavailable helper answers without reading the
+  # message, which makes the write fail (not worth a line).
   out="$(cd /tmp && apple_message "$raw" 2>/dev/null |
     perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' "$APPLE_TIMEOUT" \
       "$bin" cleanup --instructions-file "$prompt_file" 2>"$err")" || status=$?
   rm -f "$prompt_file"
   reason="$(head -n 1 "$err")"
+  if ((status != 0)); then
+    # The answer is the helper's own line, wherever it stands: a line printed before it (a framework's notice) must not
+    # turn "unavailable" into a failed cleanup. The two answers that decide the error come first, then its other words.
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      case "$line" in
+        unavailable* | rate-limited*) other="$line" && break ;;
+        refusal* | guardrail* | context* | "error "*) other="${other:-$line}" ;;
+      esac
+    done <"$err"
+    reason="${other:-$reason}"
+  fi
   cat "$err" >>"$ERR_FILE"
   rm -f "$err"
   ((status == 142)) && { engine_error timeout; return 1; } # SIGALRM: APPLE_TIMEOUT passed

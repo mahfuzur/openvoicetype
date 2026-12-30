@@ -402,8 +402,10 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   recording while you speak; exit 2 = use Whisper on the WAV), `CLEANUP=apple` (skips code mode), `FALLBACK_ENGINE=auto|apple|s1`
   for the offline fallback (exit 4, `engine` in the result file says which). `apple_status` is cached for a minute in
   `$STATE_DIR/apple-status`. `APPLE_HELPER=off` disables it (the tests do; `fake-ovt-apple` stands in).
-- `refine_apple` doesn't ask for the status first (it cost 30 ms, 120 ms with an old cache): `cleanup` answers
-  `unavailable <reason>` itself, which is `config`. Only a helper that never ran (exit 126 or higher, or `exec failed`)
+- `refine_apple` doesn't ask for the status first (it cost 35 ms, 140 ms with an old cache): `cleanup` answers
+  `unavailable <reason>` itself, which is `config`. The answer is the first stderr line that is `unavailable …` or
+  `rate-limited`, else the first with another of the helper's words, else line 1: a line printed before it doesn't
+  change the error (`FAKE_APPLE_NOTICE`). Only a helper that never ran (exit 126 or higher, or `exec failed`)
   has its status asked afterwards: nothing available is `config` too, a crash of a working helper stays `error`. The
   choice between Apple's model and S1-mini (`try_fallback`, `fallback_uses_s1`) still asks. The stand-in's `cleanup`
   follows `FAKE_APPLE_LLM` as its `status` does.

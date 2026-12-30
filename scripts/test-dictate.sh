@@ -230,6 +230,28 @@ if [[ "$(uname -s)" == Darwin ]]; then
   out="$(trap '' PIPE; printf 'please send the report by friday' | apple env VTT_CLEANUP=apple \
     FAKE_APPLE_LLM=modelNotReady VTT_VOCAB="$(perl -e 'print "x" x 100000')" bash "$D" refine 2>&1 >/dev/null)"
   check "apple cleanup unavailable: nothing on stderr" "$? $out" "3 "
+  # The helper's answer counts wherever it stands on stderr: a line printed before it doesn't make this a failed cleanup.
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_LLM=deviceNotEligible \
+    FAKE_APPLE_NOTICE='error: a notice that is not the answer' bash "$D" refine)"
+  rc=$?
+  grep -q 'WARN apple failed: config: deviceNotEligible' "$LOGS/dictate.log" && r=yes || r=no
+  check "apple cleanup unavailable: a line before the answer" "$rc $(json error "$rf") $r" "3 config yes"
+  out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=refusal \
+    FAKE_APPLE_NOTICE='a notice that is not the answer' bash "$D" refine)"
+  rc=$?
+  grep -q 'WARN apple failed: error: refusal' "$LOGS/dictate.log" && r=yes || r=no
+  check "apple cleanup refused: a line before the answer" "$rc $(json error "$rf") $r" "3 error yes"
+  # A status kept from the last minute doesn't decide either. Here the fallback asked and was told "not ready" (so it
+  # had nothing to use), and by the next dictation the model is ready: cleanup answers for itself.
+  rm -f "$STATE/apple-status" "$calls"
+  printf 'please send the report by friday' | VTT_APPLE_HELPER="$FAKE_APPLE" VTT_RESULT_FILE="$rf" FAKE_MODE=limit \
+    CLAUDE_PRESTART=off FAKE_APPLE_LLM=modelNotReady FAKE_APPLE_CALLS="$calls" bash "$D" refine >/dev/null
+  check "apple status kept: the fallback asked" "$? $(cat "$calls")" "3 status"
+  out="$(printf 'please send the report by friday' | VTT_APPLE_HELPER="$FAKE_APPLE" VTT_RESULT_FILE="$rf" VTT_CLEANUP=apple \
+    FAKE_APPLE_CALLS="$calls" bash "$D" refine)"
+  check "apple cleanup: a kept \"unavailable\" status doesn't stop it" "$? $out / $(tr '\n' ' ' <"$calls")" \
+    "0 please send the report by friday (apple) / status cleanup "
+  rm -f "$STATE/apple-status" "$calls"
   # A helper that can't run at all (macOS before 26: the loader aborts it) is "unavailable" too, not a failed cleanup.
   out="$(printf 'please send the report by friday' | apple env VTT_CLEANUP=apple FAKE_APPLE_FAIL=load bash "$D" refine)"
   check "apple cleanup: the helper can't load" "$? $(json error "$rf")" "3 config"

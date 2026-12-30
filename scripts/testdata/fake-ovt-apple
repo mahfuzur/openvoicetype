@@ -6,11 +6,13 @@
 #   FAKE_APPLE_FAIL=speech | refusal | unavailable | crash (cleanup dies, exit 139) | load (nothing runs: the loader's
 #     message and exit 134, as on macOS before 26)
 #   FAKE_APPLE_CALLS=<file>: the command of every call is appended to it
+#   FAKE_APPLE_NOTICE=<line>: printed on stderr before anything else, as a framework might
 [[ -n "${FAKE_APPLE_CALLS:-}" ]] && echo "${1:-}" >>"$FAKE_APPLE_CALLS"
 if [[ "${FAKE_APPLE_FAIL:-}" == load ]]; then
   echo "dyld[1]: Library not loaded: /System/Library/Frameworks/FoundationModels.framework/FoundationModels" >&2
   exit 134
 fi
+[[ -n "${FAKE_APPLE_NOTICE:-}" ]] && echo "$FAKE_APPLE_NOTICE" >&2
 case "$1" in
   status)
     speech="${FAKE_APPLE_SPEECH:-installed}" llm="${FAKE_APPLE_LLM:-available}"
