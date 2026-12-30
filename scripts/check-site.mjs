@@ -17,7 +17,7 @@ const problems = [];
 const pages = [];
 // The favicon, and an <img> drawn at up to this many CSS pixels, may weigh this much.
 const smallImagePx = 96;
-const smallImageBytes = 40000;
+const smallImageBytes = 50000;
 
 // Every page in the site's layout, which says its base URL and its source file (Archify's diagram pages are generated,
 // and checked by render-diagrams.sh).
@@ -86,7 +86,7 @@ for (const page of pages) {
   if (/@import|url\(\s*["']?https?:/i.test(html)) problems.push(`${label}: CSS loads from another host`);
 
   // A small picture must be a small file: the favicon and the logos are on every page and load before anything is
-  // scrolled to (the 512 px app icon was 170 KB behind a 28 px logo; docs/images/app-icon-144.png is for these).
+  // scrolled to (the 512 px app icon was 170 KB behind a 28 px logo; docs/images/app-icon-216.png is for these).
   const heavy = new Set(); // reported once per page, however many tags use the file
   for (const m of html.matchAll(/<(img|link)\b[^>]*>/gi)) {
     const small = m[1].toLowerCase() === "link"
@@ -99,7 +99,7 @@ for (const page of pages) {
     if (bytes > smallImageBytes) {
       heavy.add(value);
       problems.push(`${label}: ${value} is ${bytes} bytes; a favicon or a picture drawn at ${smallImagePx} px or less ` +
-        `may be ${smallImageBytes} (use images/app-icon-144.png for the logo)`);
+        `may be ${smallImageBytes} (use images/app-icon-216.png for the logo)`);
     }
   }
 
