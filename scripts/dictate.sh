@@ -946,20 +946,21 @@ srv_binary() { if [[ "$1" == s1-server ]]; then printf 'llama-server'; else prin
 # Linux reads /proc: the executable (an upgraded package leaves the old server running as "<path> (deleted)"; then the
 # signature differs and srv_start restarts it), or else the name it was started as (`comm`, which keeps a symlink's name).
 srv_running() {
-  local pid_file pid command
+  local pid_file pid="" command
   pid_file="$(srv_file "$1" pid)"
   [[ -f "$pid_file" ]] || return 1
-  pid="$(cat "$pid_file")"
+  # Read and trimmed by the shell itself: this runs on every dictation, so it starts no `cat` or `basename`.
+  read -r pid 2>/dev/null <"$pid_file" || true
   [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
   if [[ -d "/proc/$pid" ]]; then
     command="$(readlink "/proc/$pid/exe" 2>/dev/null)"
     command="${command% (deleted)}"
-    [[ "$(basename "$command")" == "$(srv_binary "$1")" ]] && return 0
+    [[ "${command##*/}" == "$(srv_binary "$1")" ]] && return 0
     command="$(cat "/proc/$pid/comm" 2>/dev/null)"
   else
     command="$(ps -p "$pid" -o comm= 2>/dev/null)"
   fi
-  [[ "$(basename "$command")" == "$(srv_binary "$1")" ]]
+  [[ "${command##*/}" == "$(srv_binary "$1")" ]]
 }
 
 srv_healthy() { grep -q '"ok"' <<<"$(curl -s --max-time 1 "http://127.0.0.1:$(srv_port "$1")/health" 2>/dev/null)"; }
@@ -1002,6 +1003,14 @@ srv_launch() {
 srv_start() {
   local name="$1" lock deadline pid
   srv_installed "$name" || return 1
+  # The usual case after the key is released: the server started at the key press is up. All three must hold (our
+  # process, the wanted binary and model, and it answers); then nothing is started, so no lock is needed. Anything
+  # else (still loading, changed, gone) takes the path below.
+  if srv_running "$name" && [[ "$(cat "$(srv_file "$name" signature)" 2>/dev/null)" == "$(srv_signature "$name")" ]] &&
+    srv_healthy "$name"; then
+    touch "$(srv_file "$name" used)"
+    return 0
+  fi
   lock="$(srv_file "$name" lock)"
   # A lock, so parallel callers don't start two servers on one port. A lock left by a killed run is stale.
   find "$lock" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null || true
@@ -1024,8 +1033,9 @@ srv_start() {
   fi
   rmdir "$lock" 2>/dev/null || true
   touch "$(srv_file "$name" used)"
-  deadline=$(($(now_ms) + 30000))
-  while (($(now_ms) < deadline)); do
+  # bash's own clock (whole seconds): two `now_ms` per pass would start perl twice just to count to 30.
+  deadline=$((SECONDS + 30))
+  while ((SECONDS < deadline)); do
     srv_healthy "$name" && return 0
     srv_running "$name" || { log "ERROR $name exited (see $LOG_DIR/$name.log)"; return 1; }
     sleep 0.1

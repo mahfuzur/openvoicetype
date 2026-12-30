@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Tests dictate.sh's app contract on macOS and Linux without a microphone, Whisper or a Claude login: `refine` with
 # cleanup off, the pre-started and one-shot Claude calls (scripts/testdata/fake-claude), a usage limit, offline, the
-# online check, an unknown command, Apple's on-device engines (scripts/testdata/fake-ovt-apple), the server pid check and log rotation. Runs in a temporary HOME, so your logs and settings are untouched.
+# online check, an unknown command, Apple's on-device engines (scripts/testdata/fake-ovt-apple), the server pid check,
+# starting a server (scripts/testdata/fake-whisper-server) and log rotation. Runs in a temporary HOME, so your logs
+# and settings are untouched.
 #
 #   scripts/test-dictate.sh        (CI runs it on both platforms)
 set -uo pipefail
@@ -310,6 +312,80 @@ srv_running whisper-server && r=yes || r=no
 check "server pid check: binary replaced" "$r" yes
 kill "$server" "$other" 2>/dev/null
 wait 2>/dev/null
+
+# srv_start against a stand-in server (scripts/testdata/fake-whisper-server), on a free port. The "binary" on PATH is
+# a copy of it whose interpreter is a perl called whisper-server (named as above, for the pid check).
+srv_bin="$SANDBOX/server-bin" srv_perl="$SANDBOX/perl/whisper-server"
+mkdir -p "$srv_bin" "$SANDBOX/perl"
+if [[ "$(uname -s)" == Linux ]]; then cp "$(command -v perl)" "$srv_perl"; else ln -s "$(command -v perl)" "$srv_perl"; fi
+{ printf '#!%s\n' "$srv_perl"; tail -n +2 "$REPO_DIR/scripts/testdata/fake-whisper-server"; } >"$srv_bin/whisper-server"
+chmod +x "$srv_bin/whisper-server"
+: >"$SANDBOX/model-a.bin"
+: >"$SANDBOX/model-b.bin"
+srv_port="$(perl -MIO::Socket::INET -e 'print IO::Socket::INET->new(Listen => 1, LocalAddr => "127.0.0.1", LocalPort => 0)->sockport')"
+srv_model="$SANDBOX/model-a.bin"
+srv() { VTT_BIN_DIR="$srv_bin" VTT_WHISPER_MODEL="$srv_model" WHISPER_PORT="$srv_port" bash "$D" "$@"; }
+srv_pid() { cat "$STATE/whisper-server.pid" 2>/dev/null; }
+srv_logged() { grep -c "SERVER whisper-server $1" "$LOGS/dictate.log"; }
+srv_health() { curl -s --max-time 2 "http://127.0.0.1:$srv_port/health"; }
+# One line per start: exit code, whether the pid is a new one, and how many servers were started and replaced.
+srv_before() { pid_before="$(srv_pid)" starts="$(srv_logged START)" stops="$(srv_logged STOP)"; }
+srv_after() {
+  local code=$? same=new
+  [[ "$(srv_pid)" == "$pid_before" ]] && same=same
+  echo "$code $same started=$(($(srv_logged START) - starts)) stopped=$(($(srv_logged STOP) - stops))"
+}
+
+srv_before
+srv whisper-server start
+check "server start" "$(srv_after) $(srv whisper-server status) $(srv_health)" '0 new started=1 stopped=0 running {"status":"ok"}'
+# Already up (every dictation, after the key is released): the same server, marked as used, and no lock taken. The
+# lock here is another caller's: without the early return, srv_start waits 10 s for it and then removes it.
+mkdir "$STATE/whisper-server.lock"
+perl -e 'utime 1, 1, $ARGV[0]' "$STATE/whisper-server.used"
+srv_before
+srv whisper-server start
+check "server start: already running" "$(srv_after)" "0 same started=0 stopped=0"
+check "server start: already running, no lock taken" "$([[ -d "$STATE/whisper-server.lock" ]] && echo kept)" kept
+check "server start: already running, marked as used" "$(($(mtime "$STATE/whisper-server.used") > 1))" 1
+rmdir "$STATE/whisper-server.lock"
+perl -e 'print pack("A4VA4A4VvvVVvvA4V", "RIFF", 36 + 32000, "WAVE", "fmt ", 16, 1, 1, 16000, 32000, 2, 16, "data", 32000), "\0" x 32000' >"$SANDBOX/server.wav"
+srv_before
+out="$(srv transcribe "$SANDBOX/server.wav")"
+check "transcribe through the running server" "$(srv_after) $out" "0 same started=0 stopped=0 Hello from the server."
+# Another model, or the same binary with a new date (an updated app): the running server is replaced.
+srv_model="$SANDBOX/model-b.bin"
+srv_before
+srv whisper-server start
+check "server start: model changed" "$(srv_after) $(srv_health)" '0 new started=1 stopped=1 {"status":"ok"}'
+perl -e 'utime 1000000000, 1000000000, $ARGV[0]' "$srv_bin/whisper-server"
+srv_before
+srv whisper-server start
+check "server start: binary changed" "$(srv_after) $(srv_health)" '0 new started=1 stopped=1 {"status":"ok"}'
+# Killed behind its pid file: a new one.
+kill -9 "$(srv_pid)"
+for _ in $(seq 1 50); do kill -0 "$(srv_pid)" 2>/dev/null || break; sleep 0.1; done
+srv_before
+srv whisper-server start
+check "server start: server gone" "$(srv_after) $(srv_health)" '0 new started=1 stopped=0 {"status":"ok"}'
+srv whisper-server stop
+# Running but still loading (the first call started it and waits): a second call must wait too, not return because
+# the process is alive, and must not start another server.
+srv_before
+FAKE_WHISPER_GATE="$SANDBOX/server-loaded" srv whisper-server start &
+first=$!
+for _ in $(seq 1 50); do [[ "$(srv whisper-server status)" == running ]] && break; sleep 0.1; done
+(srv whisper-server start; echo "$?" >"$SANDBOX/second-start") &
+second=$!
+sleep 1
+check "server start: still loading, waits" "$(srv whisper-server status) [$(cat "$SANDBOX/second-start" 2>/dev/null)] [$(srv_health)]" "running [] []"
+touch "$SANDBOX/server-loaded"
+wait "$first"
+code=$?
+wait "$second"
+check "server start: still loading, then ready" "$code $(cat "$SANDBOX/second-start") $(srv_after) $(srv_health)" '0 0 0 new started=1 stopped=0 {"status":"ok"}'
+srv whisper-server stop
+check "server stop" "$(srv whisper-server status) [$(srv_health)]" "stopped []"
 
 # Log rotation at LOG_MAX_KB.
 head -c 1100000 /dev/zero | tr '\0' x >"$LOGS/dictate.log"

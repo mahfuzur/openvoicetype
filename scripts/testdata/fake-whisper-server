@@ -1,0 +1,41 @@
+#!/usr/bin/env perl
+# A stand-in for whisper-server, for scripts/test-dictate.sh: it takes the real one's arguments (only --port is read),
+# answers GET /health with {"status":"ok"} and POST /inference with a fixed sentence, and loads nothing.
+#   FAKE_WHISPER_GATE=<file>   doesn't listen until the file exists: a model that is still loading (the real server
+#                              opens its port only after the model is in memory)
+#   FAKE_WHISPER_TEXT=<text>   the transcript (default "Hello from the server.")
+#   FAKE_WHISPER_SECONDS=<n>   exits by itself after n seconds (default 600), so a killed test leaves nothing behind
+# dictate.sh only trusts a pid whose program is called whisper-server (srv_running), and a script runs under its
+# interpreter's name. So run it with a perl of that name (a symlink on macOS, a copy on Linux), as the tests do with a
+# copy of this file whose first line names that perl:
+#   <dir>/whisper-server scripts/testdata/fake-whisper-server --port 18179
+use strict;
+use warnings;
+use IO::Socket::INET;
+
+my $port = 8179;
+for my $i (0 .. $#ARGV - 1) { $port = $ARGV[$i + 1] if $ARGV[$i] eq '--port'; }
+alarm($ENV{FAKE_WHISPER_SECONDS} || 600);
+if (my $gate = $ENV{FAKE_WHISPER_GATE}) { select(undef, undef, undef, 0.05) until -e $gate; }
+
+my $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $port, Listen => 16, ReuseAddr => 1)
+  or die "fake-whisper-server: port $port: $!\n";
+$SIG{PIPE} = 'IGNORE';
+while (my $client = $server->accept) {
+  my ($head, $length) = ('', 0);
+  while (my $line = <$client>) {
+    $head .= $line;
+    $length = $1 if $line =~ /^Content-Length:\s*(\d+)/i;
+    last if $line =~ /^\r?\n$/;
+  }
+  # curl waits a second for this before it sends a large body.
+  print $client "HTTP/1.1 100 Continue\r\n\r\n" if $head =~ /^Expect:\s*100/mi;
+  while ($length > 0) {
+    my $got = read($client, my $buffer, $length > 65536 ? 65536 : $length) or last;
+    $length -= $got;
+  }
+  my $body = $head =~ m{^GET /health} ? '{"status":"ok"}' : ($ENV{FAKE_WHISPER_TEXT} || 'Hello from the server.') . "\n";
+  print $client "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ", length($body),
+    "\r\nConnection: close\r\n\r\n", $body;
+  close $client;
+}

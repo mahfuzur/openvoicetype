@@ -149,6 +149,11 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   used as-is. Deadlines use `now_ms`, not loop counts (each check costs about 30 ms). Test with a fake `CLAUDE_BIN`.
 - `srv_running()` also checks the pid's command name (`llama-server` / `whisper-server`), so a stale pid file can never
   make `stop` kill an unrelated process that reused the pid.
+- `srv_start` returns early, before the lock, when all three hold: `srv_running`, the `<name>.signature` file equals
+  `srv_signature`, and `/health` answers. That is every `transcribe` after the key is released (the server was started
+  at the key press), and it saves about 50 ms and 11 of 41 process launches per dictation. Keep all three checks: a live pid
+  alone would bring back a stale server, or post to one that is still loading. `srv_running` reads the pid with `read`
+  and the wait loop counts with bash's `SECONDS`, so neither starts a process just to do that.
 
 ## Self-contained app, setup and releases (M4, see docs/plans/M4-app-and-install.md)
 
@@ -466,8 +471,9 @@ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN MAX_THINKING_TOKENS=0 CLAUDE_CO
   config, downloads the compressed model (pinned, SHA-256 checked; skipped if either large-v3-turbo file exists), runs the self-test.
 - `./scripts/dictate.sh selftest`: runs speech synthesized with `say` (Linux: espeak-ng) through Whisper and Claude, with no mic or paste. Run it after any pipeline change.
 - `scripts/test-dictate.sh`: the app contract (`refine` exit codes and result file, pre-started and one-shot Claude, limit,
-  offline, `command`, the online check, server pid checks, log rotation) against `scripts/testdata/fake-claude`, in a
-  temporary HOME. No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
+  offline, `command`, the online check, server pid checks, `srv_start`, log rotation) against `scripts/testdata/fake-claude`,
+  in a temporary HOME. The `server start:` cases run `scripts/testdata/fake-whisper-server` on a free port, under a perl
+  named `whisper-server` (the pid check goes by the program's name). No Whisper or Claude login needed; CI runs it on macOS and Ubuntu. Run it after any `dictate.sh` change.
 - `scripts/test-app.sh`: the built app's pipeline end to end (macOS only). `VoiceToText --pipeline-selftest <report>`
   (`PipelineSelfTest.swift`) sends recordings through `Dictation.process(recording:)`: the same code as a dictation or
   a command after the key press, with the bundled `dictate.sh`, minus the microphone, the speech server and pasting.
